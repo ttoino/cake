@@ -27,6 +27,7 @@ needed to build the bar.
 ## Commands
 
 - `cargo build` — build (binary: `target/debug/cake`)
+- `nix build` — build the Nix package (`./result/bin/cake`)
 - `cargo test` — run tests (inline `#[cfg(test)]` modules)
 - `cargo clippy --all-targets -- -D warnings` — lint
 - `cargo fmt` — format
