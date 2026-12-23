@@ -3,8 +3,15 @@
 use gtk::prelude::*;
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
-use crate::services::power::PowerAction;
+use crate::services::popup::RouteHandle;
+use crate::services::power::{PowerAction, PowerHandle};
 use crate::ui::windows;
+
+/// Initialization dependencies for the power popup.
+pub struct PowerPopupInit {
+    pub route: RouteHandle,
+    pub power: PowerHandle,
+}
 
 /// Messages the power popup accepts.
 #[derive(Debug)]
@@ -13,23 +20,18 @@ pub enum PowerPopupInput {
     Hide,
 }
 
-/// Messages the power popup emits.
-#[derive(Debug)]
-pub enum PowerPopupOutput {
-    PowerAction(PowerAction),
-    Dismissed,
-}
-
 /// Power popup state.
 pub struct PowerPopup {
     visible: bool,
+    route: RouteHandle,
+    power: PowerHandle,
 }
 
 #[relm4::component(pub)]
 impl SimpleComponent for PowerPopup {
-    type Init = ();
+    type Init = PowerPopupInit;
     type Input = PowerPopupInput;
-    type Output = PowerPopupOutput;
+    type Output = ();
 
     view! {
         root = gtk::ApplicationWindow {
@@ -57,54 +59,54 @@ impl SimpleComponent for PowerPopup {
                     gtk::Button {
                         set_label: "Power off",
                         set_hexpand: true,
-                        connect_clicked[sender] => move |_| {
-                            let _ = sender.output(PowerPopupOutput::PowerAction(PowerAction::PowerOff));
-                            let _ = sender.output(PowerPopupOutput::Dismissed);
+                        connect_clicked[route = model.route.clone(), power = model.power.clone()] => move |_| {
+                            power.request(PowerAction::PowerOff);
+                            route.dismiss_popup();
                         },
                     },
 
                     gtk::Button {
                         set_label: "Restart",
                         set_hexpand: true,
-                        connect_clicked[sender] => move |_| {
-                            let _ = sender.output(PowerPopupOutput::PowerAction(PowerAction::Reboot));
-                            let _ = sender.output(PowerPopupOutput::Dismissed);
+                        connect_clicked[route = model.route.clone(), power = model.power.clone()] => move |_| {
+                            power.request(PowerAction::Reboot);
+                            route.dismiss_popup();
                         },
                     },
 
                     gtk::Button {
                         set_label: "Suspend",
                         set_hexpand: true,
-                        connect_clicked[sender] => move |_| {
-                            let _ = sender.output(PowerPopupOutput::PowerAction(PowerAction::Suspend));
-                            let _ = sender.output(PowerPopupOutput::Dismissed);
+                        connect_clicked[route = model.route.clone(), power = model.power.clone()] => move |_| {
+                            power.request(PowerAction::Suspend);
+                            route.dismiss_popup();
                         },
                     },
 
                     gtk::Button {
                         set_label: "Hibernate",
                         set_hexpand: true,
-                        connect_clicked[sender] => move |_| {
-                            let _ = sender.output(PowerPopupOutput::PowerAction(PowerAction::Hibernate));
-                            let _ = sender.output(PowerPopupOutput::Dismissed);
+                        connect_clicked[route = model.route.clone(), power = model.power.clone()] => move |_| {
+                            power.request(PowerAction::Hibernate);
+                            route.dismiss_popup();
                         },
                     },
 
                     gtk::Button {
                         set_label: "Lock",
                         set_hexpand: true,
-                        connect_clicked[sender] => move |_| {
-                            let _ = sender.output(PowerPopupOutput::PowerAction(PowerAction::Lock));
-                            let _ = sender.output(PowerPopupOutput::Dismissed);
+                        connect_clicked[route = model.route.clone(), power = model.power.clone()] => move |_| {
+                            power.request(PowerAction::Lock);
+                            route.dismiss_popup();
                         },
                     },
                 },
             },
 
             add_controller = gtk::EventControllerKey {
-                connect_key_pressed[sender] => move |_, key, _, _| {
+                connect_key_pressed[route = model.route.clone()] => move |_, key, _, _| {
                     if key == gtk::gdk::Key::Escape {
-                        let _ = sender.output(PowerPopupOutput::Dismissed);
+                        route.dismiss_popup();
                         gtk::glib::Propagation::Stop
                     } else {
                         gtk::glib::Propagation::Proceed
@@ -115,12 +117,16 @@ impl SimpleComponent for PowerPopup {
     }
 
     fn init(
-        _: Self::Init,
+        init: Self::Init,
         root: Self::Root,
-        sender: ComponentSender<Self>,
+        _sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
         windows::setup_popup_overlay(&root);
-        let model = PowerPopup { visible: false };
+        let model = PowerPopup {
+            visible: false,
+            route: init.route,
+            power: init.power,
+        };
         let widgets = view_output!();
         ComponentParts { model, widgets }
     }

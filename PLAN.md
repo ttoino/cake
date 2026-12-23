@@ -9,14 +9,14 @@ Living plan for the `cake` Hyprland bar. Completed items are kept in the
 The authoritative architecture and Relm4 conventions are in `AGENTS.md`,
 `src/ui/AGENTS.md`, and `src/services/AGENTS.md`.
 
-Target flow: services publish streams into `StateHub`, which writes per-domain
+Services publish streams into `StateHub`, which writes per-domain
 `SharedState<T>` statics; components read/subscribe directly and call injected
 handles. `App` coordinates routes, IPC, agent/secret requests, notifications,
 and top-level window controllers. The `Bars` manager owns one `Bar` controller
 per `GdkMonitor`.
 
-Current code still has legacy App-forwarded state paths; Phase 5 tracks the
-migration.
+Phase 5 migration is complete: no App-forwarded service state or parent state
+caches remain.
 
 ## Completed
 
@@ -51,6 +51,16 @@ migration.
 - Network sidebar VPN support: recognize NetworkManager `wireguard` profiles in
   addition to `vpn` profiles, show a persistent VPN section header with an
   empty-state message, and label each entry as "VPN" or "WireGuard".
+- Monitor hotplug manager: add `Bars` owning one `Bar` per valid `GdkMonitor`,
+  syncing on display `items-changed` and per-monitor `invalidate`, closing
+  removed bars and launching new ones whose shared-state subscriptions start
+  up-to-date.
+- Phase 5 architecture migration: added `src/state.rs` (`SharedState` statics,
+  guarded `state::set`, notification helpers, and `StateHub`); pumped pure
+  service streams through `StateHub`; moved bars, widgets, sidebar panels,
+  scrim, and popups to shared-state subscriptions and injected handles; removed
+  App-forwarded service state and legacy outputs. Verified in a private
+  headless desktop including monitor hotplug via output off/on.
 
 ## Current plan
 
@@ -95,7 +105,7 @@ migration.
 | 4.2 | Add tests for launcher search, calendar parsing, battery thresholds, and audio volume conversion | various |
 | 4.3 | Run `cargo fmt && cargo check && cargo clippy -- -D warnings && cargo test` | — |
 
-### Phase 5 — Architecture migration (pending)
+### Phase 5 — Architecture migration (done)
 
 Design is locked in `AGENTS.md`, `src/ui/AGENTS.md`, and `src/services/AGENTS.md`.
 

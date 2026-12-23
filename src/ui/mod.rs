@@ -3,6 +3,7 @@
 //! Mocha via the `theme` module.
 
 pub mod bar;
+pub mod bars;
 pub mod popups;
 pub mod scrim;
 pub mod sidebar;
@@ -10,5 +11,5 @@ pub mod widgets;
 pub mod windows;
 pub mod worker;
 
-pub use scrim::{Scrim, ScrimInput, ScrimOutput};
+pub use scrim::{Scrim, ScrimInput};
 pub use worker::ServiceWorker;

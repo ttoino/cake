@@ -70,7 +70,7 @@ fn init(init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> Co
 `Bars` (`src/ui/bars.rs`, hidden `SimpleComponent`) manages all bar windows:
 
 - Owns `monitor_list: gtk::gio::ListModel` and `bars: Vec<MonitorBar>` with
-  `MonitorBar { monitor: gtk::gdk::Monitor, controller: Controller<bar::Bar> }`.
+  `MonitorBar { monitor, invalidate_handler, controller: Controller<bar::Bar> }`.
 - `init` connects `monitor_list.connect_items_changed(...)` to
   `BarsInput::SyncMonitors`, then creates bars for the current valid monitors.
   For each monitor it launches, connect `monitor.connect_invalidate(...)` to
@@ -79,21 +79,22 @@ fn init(init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> Co
 - `sync_monitors` is idempotent: read current monitors filtered by `is_valid()`;
   keep matching bars; for removed monitors call `controller.widget().close()`
   before dropping the controller; launch a `Bar` for each new monitor.
-- `BarsInit` carries `handle`, `RouteHandle`, `HyprHandle`. `BarsInput::Notify`
-  broadcasts a toast to all bars. There is no state cache or seeding: each
-  `Bar` initializes from `SharedState`.
-- No `Output`: bar actions use injected handles.
+- `BarsInit { handle, route, hypr }` carries the dependencies each `Bar` needs.
+  `BarsInput::Notify` broadcasts a toast to all bars. There is no state cache
+  or seeding: each `Bar` subscribes to `SharedState` and reads its initial
+  snapshot in `init`, so bars created after hotplug start up-to-date.
+- `Bars` and `Bar` have `Output = ()`; bar actions call injected handles.
 
 `Bar` (`src/ui/bar/component.rs`):
 
 - `BarInit { handle, monitor, route, hypr }`; call
   `windows::setup_bar(&root, BAR_HEIGHT, Some(&monitor))` in `init`.
-- Subscribes to `HYPR` and `CLOCK`; updates workspace occupancy through the
-  `Hypr` update.
-- `ActiveWindow` subscribes to `HYPR` itself. Each `ModuleButton` subscribes to
-  the single shared state for its route and calls
-  `route.toggle_sidebar(route)` on click. The clock label toggles the Calendar
-  sidebar via `RouteHandle`.
+- Subscribes to `HYPR` and `CLOCK` and seeds its initial snapshot before
+  building the view; updates workspace occupancy in place on state changes.
+- `ActiveWindow` subscribes to `HYPR` itself. Each `ModuleButton` receives
+  `ModuleButtonInit { route, route_handle }`, subscribes to the single shared
+  state for its route, and calls `route.toggle_sidebar(route)` on click. The
+  clock label toggles the Calendar sidebar via the injected `RouteHandle`.
 - Workspace button clicks call the injected `HyprHandle::switch_workspace`.
 - `Bar` and `Bars` have `Output = ()`.
 
@@ -101,18 +102,19 @@ fn init(init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> Co
 
 - `Sidebar` controls only stack visibility:
   `Input = Show(SidebarRoute) | Hide`, `Output = ()`. `SidebarInit` carries the
-  handles and `RouteHandle` panels need; `Sidebar` does not forward state or
-  panel actions.
+  handles and `RouteHandle` panels need; `Sidebar` constructs the panels with
+  their injected dependencies and does not forward state or panel actions.
 - Panels subscribe to their state and call injected handles directly:
   `AudioPanel(AudioHandle)`, `MediaPanel(MprisHandle)`,
   `BrightnessPanel(BrightnessHandle)`, `BluetoothPanel(BluetoothHandle)`,
   `NetworkPanel(NetworkHandle)`, `SystemPanel(RouteHandle)`,
   `NotificationsPanel(RouteHandle)`, `CalendarPanel()`. Panel outputs are `()`.
 - `SystemPanel` opens Power/Run with `RouteHandle::show_popup`.
-- `NotificationsPanel` subscribes to `NOTIFICATIONS`; Close/Clear call the
-  `src/state.rs` helpers; the DND switch calls `RouteHandle::toggle_dnd`. `App`
-  appends incoming notifications and mirrors DND into `NOTIFICATIONS` when the
-  route changes.
+- `NotificationsPanel` receives `RouteHandle`, subscribes to `NOTIFICATIONS`,
+  and blocks its DND switch handler when applying state; Close/Clear call the
+  `src/state.rs` helpers and the DND switch calls `RouteHandle::toggle_dnd`.
+  `App` appends incoming notifications and mirrors DND into `NOTIFICATIONS`
+  when the route changes.
 - `Scrim` receives `RouteHandle`; a click calls `dismiss_popup()` and
   `close_sidebar()` directly. `Output = ()`.
 - Popups that return a value to a pending request (Bluetooth pairing, Wi-Fi

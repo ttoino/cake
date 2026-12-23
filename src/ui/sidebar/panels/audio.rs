@@ -9,7 +9,8 @@ use gtk::prelude::*;
 use relm4::factory::{DynamicIndex, FactoryComponent, FactorySender, FactoryVecDeque};
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
-use crate::services::audio::{AudioDevice, AudioState};
+use crate::services::audio::{AudioDevice, AudioHandle, AudioState};
+use crate::state;
 use crate::theme::icons;
 
 /// Messages the audio panel accepts.
@@ -20,15 +21,6 @@ pub enum AudioPanelInput {
         is_sink: bool,
         output: DeviceRowOutput,
     },
-}
-
-/// Messages the audio panel emits.
-#[derive(Debug)]
-pub enum AudioPanelOutput {
-    SetDefaultSink(u32),
-    SetDefaultSource(u32),
-    SetVolume(u32, f64),
-    SetMute(u32, bool),
 }
 
 /// Device row component messages.
@@ -170,15 +162,16 @@ impl FactoryComponent for DeviceRow {
 
 /// Audio panel state.
 pub struct AudioPanel {
+    audio: AudioHandle,
     sinks: FactoryVecDeque<DeviceRow>,
     sources: FactoryVecDeque<DeviceRow>,
 }
 
 #[relm4::component(pub)]
 impl SimpleComponent for AudioPanel {
-    type Init = ();
+    type Init = AudioHandle;
     type Input = AudioPanelInput;
-    type Output = AudioPanelOutput;
+    type Output = ();
 
     view! {
         root = gtk::Box {
@@ -215,10 +208,15 @@ impl SimpleComponent for AudioPanel {
     }
 
     fn init(
-        _: Self::Init,
+        audio: Self::Init,
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
+        state::AUDIO.subscribe_optional(sender.input_sender(), |state| {
+            Some(AudioPanelInput::Update(state.clone()))
+        });
+        let initial = state::AUDIO.read().clone();
+
         let sinks = FactoryVecDeque::builder()
             .launch(gtk::ListBox::default())
             .forward(sender.input_sender(), |output| {
@@ -237,14 +235,20 @@ impl SimpleComponent for AudioPanel {
                 }
             });
 
-        let model = AudioPanel { sinks, sources };
+        let mut model = AudioPanel {
+            audio,
+            sinks,
+            sources,
+        };
+        sync_devices(&mut model.sinks, true, initial.sinks);
+        sync_devices(&mut model.sources, false, initial.sources);
         let sinks_list = model.sinks.widget().clone();
         let sources_list = model.sources.widget().clone();
         let widgets = view_output!();
         ComponentParts { model, widgets }
     }
 
-    fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
+    fn update(&mut self, msg: Self::Input, _sender: ComponentSender<Self>) {
         match msg {
             AudioPanelInput::Update(state) => {
                 tracing::debug!(
@@ -255,21 +259,12 @@ impl SimpleComponent for AudioPanel {
                 sync_devices(&mut self.sinks, true, state.sinks);
                 sync_devices(&mut self.sources, false, state.sources);
             }
-            AudioPanelInput::DeviceAction { is_sink, output } => {
-                let out = match (is_sink, output) {
-                    (true, DeviceRowOutput::SetDefault(id)) => AudioPanelOutput::SetDefaultSink(id),
-                    (false, DeviceRowOutput::SetDefault(id)) => {
-                        AudioPanelOutput::SetDefaultSource(id)
-                    }
-                    (_, DeviceRowOutput::SetVolume(id, volume)) => {
-                        AudioPanelOutput::SetVolume(id, volume)
-                    }
-                    (_, DeviceRowOutput::SetMute(id, muted)) => {
-                        AudioPanelOutput::SetMute(id, muted)
-                    }
-                };
-                let _ = sender.output(out);
-            }
+            AudioPanelInput::DeviceAction { is_sink, output } => match (is_sink, output) {
+                (true, DeviceRowOutput::SetDefault(id)) => self.audio.set_default_sink(id),
+                (false, DeviceRowOutput::SetDefault(id)) => self.audio.set_default_source(id),
+                (_, DeviceRowOutput::SetVolume(id, volume)) => self.audio.set_volume(id, volume),
+                (_, DeviceRowOutput::SetMute(id, muted)) => self.audio.set_mute(id, muted),
+            },
         }
     }
 }

@@ -1,35 +1,35 @@
 //! Top-level application component.
 //!
-//! `App` owns the shared tokio runtime, the route state, and the child window
-//! controllers (bar, sidebar, popups, scrim). It subscribes to backend service
-//! streams and IPC commands, then forwards route changes to the children.
+//! `App` owns the shared tokio runtime, services, `RouteHandle`, IPC, agent /
+//! secret requests, notification side effects, and the top-level window
+//! controllers. Service state is pumped into `SharedState` by `StateHub`;
+//! components subscribe directly and call injected handles.
 
+use std::pin::Pin;
 use std::time::Duration;
 
-use futures::StreamExt as _;
-use gtk::gdk::prelude::DisplayExt;
+use futures::{Stream, StreamExt as _};
 use gtk::prelude::*;
 use relm4::{
     Component, ComponentController, ComponentParts, ComponentSender, Controller, SimpleComponent,
 };
 use tokio::sync::mpsc;
+use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use crate::clock;
 use crate::services::{
-    audio::{self, AudioState},
-    bluetooth::{self, AgentRequest, BluetoothState},
-    brightness::{self, BrightnessState},
-    calendar::{self, CalendarState},
-    hypr,
+    audio, bluetooth,
+    bluetooth::AgentRequest,
+    brightness, calendar, hypr,
     ipc::{self, IpcCommand},
-    mpris::{self, MprisState},
-    network::{self, NetworkState, SecretRequest},
+    mpris,
+    network::{self, SecretRequest},
     notify,
     popup::{PopupName, RouteHandle, SidebarRoute, UiRoute},
-    power,
-    system::{self, SystemState},
+    power, system,
 };
-use crate::ui::{bar, popups, scrim, sidebar, worker};
+use crate::state::{self, StateHub, StateHubInit, StateUpdate};
+use crate::ui::{bars, popups, scrim, sidebar, worker};
 
 /// Initial data passed to [`App`].
 #[derive(Debug)]
@@ -40,27 +40,13 @@ pub struct AppInit {
 /// Messages the app accepts.
 #[derive(Debug)]
 pub enum AppMsg {
-    Hypr(hypr::HyprState),
-    Clock(String),
     Notify(notify::Notification),
-    Audio(AudioState),
-    Media(MprisState),
-    System(SystemState),
-    Brightness(BrightnessState),
-    Bluetooth(BluetoothState),
-    Network(NetworkState),
-    Calendar(CalendarState),
     BluetoothAgentRequest(AgentRequest),
     NetworkSecretRequest(SecretRequest),
     Ipc(IpcCommand),
     RouteChanged(UiRoute),
-    Bar(bar::BarOutput),
-    PowerPopup(popups::PowerPopupOutput),
-    RunPopup(popups::RunPopupOutput),
     BluetoothPairingPopup(popups::BluetoothPairingPopupOutput),
     WifiPasswordPopup(popups::WifiPasswordPopupOutput),
-    Sidebar(sidebar::SidebarOutput),
-    Scrim(scrim::ScrimOutput),
 }
 
 /// Pending pairing-agent request waiting for user input.
@@ -73,40 +59,21 @@ enum PendingAgentRequest {
 
 /// Top-level app state.
 pub struct App {
+    #[allow(dead_code)]
     runtime: tokio::runtime::Runtime,
     route: RouteHandle,
-    hypr: hypr::HyprHandle,
-    audio: audio::AudioHandle,
-    mpris: mpris::MprisHandle,
     system: system::SystemHandle,
-    brightness: brightness::BrightnessHandle,
-    bluetooth: bluetooth::BluetoothHandle,
-    network: network::NetworkHandle,
-    notifications: Vec<notify::Notification>,
-    dnd: bool,
     #[allow(dead_code)]
-    hypr_worker: Controller<worker::ServiceWorker<hypr::HyprState>>,
-    #[allow(dead_code)]
-    clock_worker: Controller<worker::ServiceWorker<String>>,
+    state_hub: Controller<StateHub>,
     #[allow(dead_code)]
     notify_worker: Controller<worker::ServiceWorker<notify::Notification>>,
     #[allow(dead_code)]
-    audio_worker: Controller<worker::ServiceWorker<audio::AudioState>>,
+    bluetooth_agent_worker: Controller<worker::ServiceWorker<AgentRequest>>,
     #[allow(dead_code)]
-    mpris_worker: Controller<worker::ServiceWorker<mpris::MprisState>>,
-    #[allow(dead_code)]
-    system_worker: Controller<worker::ServiceWorker<system::SystemState>>,
-    #[allow(dead_code)]
-    brightness_worker: Controller<worker::ServiceWorker<brightness::BrightnessState>>,
-    #[allow(dead_code)]
-    bluetooth_worker: Controller<worker::ServiceWorker<bluetooth::BluetoothState>>,
-    #[allow(dead_code)]
-    network_worker: Controller<worker::ServiceWorker<network::NetworkState>>,
-    #[allow(dead_code)]
-    calendar_worker: Controller<worker::ServiceWorker<calendar::CalendarState>>,
+    network_secret_worker: Controller<worker::ServiceWorker<SecretRequest>>,
     pending_bluetooth_request: Option<PendingAgentRequest>,
     pending_network_request: Option<tokio::sync::oneshot::Sender<network::SecretResponse>>,
-    bars: Vec<Controller<bar::Bar>>,
+    bars: Controller<bars::Bars>,
     sidebar: Controller<sidebar::Sidebar>,
     power_popup: Controller<popups::PowerPopup>,
     run_popup: Controller<popups::RunPopup>,
@@ -142,54 +109,57 @@ impl SimpleComponent for App {
         let handle = runtime.handle().clone();
         let route = RouteHandle::new();
 
-        // Start service monitors. Each stream is wrapped in a Relm4 Worker so
-        // its lifetime is tied to the App component instead of an orphaned
-        // tokio task.
+        // Start service monitors. Pure state streams go into StateHub; notify
+        // and request streams stay in App for side effects / pending replies.
         let (audio_stream, audio) = audio::start(handle.clone());
-        let audio_worker = worker::ServiceWorker::builder()
-            .launch(Box::pin(audio_stream))
-            .forward(sender.input_sender(), AppMsg::Audio);
-
         let (mpris_stream, mpris) = mpris::start(handle.clone());
-        let mpris_worker = worker::ServiceWorker::builder()
-            .launch(Box::pin(mpris_stream))
-            .forward(sender.input_sender(), AppMsg::Media);
-
         let (system_stream, system) = system::start(handle.clone());
-        let system_worker = worker::ServiceWorker::builder()
-            .launch(Box::pin(system_stream))
-            .forward(sender.input_sender(), AppMsg::System);
-
         let (brightness_stream, brightness) = brightness::start(handle.clone());
-        let brightness_worker = worker::ServiceWorker::builder()
-            .launch(Box::pin(brightness_stream))
-            .forward(sender.input_sender(), AppMsg::Brightness);
 
-        // Start the Bluetooth monitor and forward agent requests to the app.
-        let (agent_tx, mut agent_rx) = mpsc::unbounded_channel::<AgentRequest>();
+        let (agent_tx, agent_rx) = mpsc::unbounded_channel::<AgentRequest>();
         let (bt_stream, bluetooth) = bluetooth::start(handle.clone(), agent_tx);
-        let bluetooth_worker = worker::ServiceWorker::builder()
-            .launch(Box::pin(bt_stream))
-            .forward(sender.input_sender(), AppMsg::Bluetooth);
-        let s = sender.clone();
-        handle.spawn(async move {
-            while let Some(req) = agent_rx.recv().await {
-                s.input(AppMsg::BluetoothAgentRequest(req));
-            }
-        });
+        let bluetooth_agent_worker = worker::ServiceWorker::builder()
+            .launch(Box::pin(UnboundedReceiverStream::new(agent_rx)))
+            .forward(sender.input_sender(), AppMsg::BluetoothAgentRequest);
 
-        // Start the network monitor and forward state + secret requests.
-        let (secret_tx, mut secret_rx) = mpsc::unbounded_channel::<SecretRequest>();
+        let (secret_tx, secret_rx) = mpsc::unbounded_channel::<SecretRequest>();
         let (net_stream, network) = network::start(handle.clone(), secret_tx);
-        let network_worker = worker::ServiceWorker::builder()
-            .launch(Box::pin(net_stream))
-            .forward(sender.input_sender(), AppMsg::Network);
-        let s = sender.clone();
-        handle.spawn(async move {
-            while let Some(req) = secret_rx.recv().await {
-                s.input(AppMsg::NetworkSecretRequest(req));
-            }
-        });
+        let network_secret_worker = worker::ServiceWorker::builder()
+            .launch(Box::pin(UnboundedReceiverStream::new(secret_rx)))
+            .forward(sender.input_sender(), AppMsg::NetworkSecretRequest);
+
+        let (hypr_stream, hypr_handle) = hypr::start(handle.clone());
+
+        // Seed the clock immediately so bars created during startup have a
+        // value before the first tick is pumped through StateHub.
+        state::set(&state::CLOCK, clock::bar_label(&clock::now()));
+
+        let state_streams: Vec<Pin<Box<dyn Stream<Item = StateUpdate> + Send>>> = vec![
+            Box::pin(audio_stream.map(StateUpdate::Audio)),
+            Box::pin(mpris_stream.map(StateUpdate::Media)),
+            Box::pin(system_stream.map(StateUpdate::System)),
+            Box::pin(brightness_stream.map(StateUpdate::Brightness)),
+            Box::pin(bt_stream.map(StateUpdate::Bluetooth)),
+            Box::pin(net_stream.map(StateUpdate::Network)),
+            Box::pin(hypr_stream.map(StateUpdate::Hypr)),
+            Box::pin(
+                calendar::start(init.calendar_profile, handle.clone()).map(StateUpdate::Calendar),
+            ),
+            Box::pin(
+                clock::tick_stream(Duration::from_secs(1))
+                    .map(|dt| StateUpdate::Clock(clock::bar_label(&dt))),
+            ),
+        ];
+        let state_hub = StateHub::builder()
+            .launch(StateHubInit {
+                streams: state_streams,
+            })
+            .detach();
+
+        // Notification side effects stay in App.
+        let notify_worker = worker::ServiceWorker::builder()
+            .launch(Box::pin(notify::stream()))
+            .forward(sender.input_sender(), AppMsg::Notify);
 
         // Start the IPC server and forward commands into the app.
         let ipc = ipc::start(&handle).expect("IPC service");
@@ -199,32 +169,6 @@ impl SimpleComponent for App {
                 s.input(AppMsg::Ipc(cmd));
             }
         });
-
-        // Hyprland event-driven state stream.
-        let (hypr_stream, hypr) = hypr::start(handle.clone());
-        let hypr_worker = worker::ServiceWorker::builder()
-            .launch(Box::pin(hypr_stream))
-            .forward(sender.input_sender(), AppMsg::Hypr);
-
-        // Notification stream.
-        let notify_worker = worker::ServiceWorker::builder()
-            .launch(Box::pin(notify::stream()))
-            .forward(sender.input_sender(), AppMsg::Notify);
-
-        // Calendar stream.
-        let calendar_worker = worker::ServiceWorker::builder()
-            .launch(Box::pin(calendar::start(
-                init.calendar_profile,
-                handle.clone(),
-            )))
-            .forward(sender.input_sender(), AppMsg::Calendar);
-
-        // Clock stream.
-        let clock_worker = worker::ServiceWorker::builder()
-            .launch(Box::pin(
-                clock::tick_stream(Duration::from_secs(1)).map(|dt| clock::bar_label(&dt)),
-            ))
-            .forward(sender.input_sender(), AppMsg::Clock);
 
         // Route changes.
         let s = sender.clone();
@@ -237,56 +181,36 @@ impl SimpleComponent for App {
             }
         });
 
-        // Child windows: one bar per monitor.
-        let bars: Vec<Controller<bar::Bar>> = {
-            let mut bars = Vec::new();
-            if let Some(display) = gtk::gdk::Display::default() {
-                let model = display
-                    .monitors()
-                    .iter::<gtk::gdk::Monitor>()
-                    .filter_map(|m| m.ok())
-                    .map(|monitor| {
-                        bar::Bar::builder()
-                            .launch(bar::BarInit {
-                                handle: handle.clone(),
-                                monitor,
-                            })
-                            .forward(sender.input_sender(), AppMsg::Bar)
-                    })
-                    .collect::<Vec<_>>();
-                bars = model;
-            }
-            if bars.is_empty() {
-                tracing::warn!("no monitors detected; creating a single fallback bar");
-                bars.push(
-                    bar::Bar::builder()
-                        .launch(bar::BarInit {
-                            handle: handle.clone(),
-                            monitor: gtk::gdk::Display::default()
-                                .and_then(|d| {
-                                    d.monitors()
-                                        .item(0)
-                                        .and_then(|obj| obj.downcast::<gtk::gdk::Monitor>().ok())
-                                })
-                                .expect("no primary monitor"),
-                        })
-                        .forward(sender.input_sender(), AppMsg::Bar),
-                );
-            }
-            bars
-        };
+        // Child windows: bars manager owns one bar per monitor and handles
+        // monitor hotplug; bars read shared state directly.
+        let bars = bars::Bars::builder()
+            .launch(bars::BarsInit {
+                handle: handle.clone(),
+                route: route.clone(),
+                hypr: hypr_handle,
+            })
+            .detach();
 
         let sidebar = sidebar::Sidebar::builder()
-            .launch(())
-            .forward(sender.input_sender(), AppMsg::Sidebar);
+            .launch(sidebar::SidebarInit {
+                audio,
+                mpris,
+                brightness,
+                bluetooth,
+                network,
+                route: route.clone(),
+            })
+            .detach();
 
+        let power_handle = power::PowerHandle::new(handle);
         let power_popup = popups::PowerPopup::builder()
-            .launch(())
-            .forward(sender.input_sender(), AppMsg::PowerPopup);
+            .launch(popups::PowerPopupInit {
+                route: route.clone(),
+                power: power_handle,
+            })
+            .detach();
 
-        let run_popup = popups::RunPopup::builder()
-            .launch(())
-            .forward(sender.input_sender(), AppMsg::RunPopup);
+        let run_popup = popups::RunPopup::builder().launch(route.clone()).detach();
 
         let bluetooth_pairing_popup = popups::BluetoothPairingPopup::builder()
             .launch(())
@@ -296,33 +220,16 @@ impl SimpleComponent for App {
             .launch(())
             .forward(sender.input_sender(), AppMsg::WifiPasswordPopup);
 
-        let scrim = scrim::Scrim::builder()
-            .launch(())
-            .forward(sender.input_sender(), AppMsg::Scrim);
+        let scrim = scrim::Scrim::builder().launch(route.clone()).detach();
 
-        let dnd = route.dnd();
         let model = App {
             runtime,
             route,
-            hypr,
-            audio,
-            mpris,
             system,
-            brightness,
-            bluetooth,
-            network,
-            notifications: Vec::new(),
-            dnd,
-            hypr_worker,
-            clock_worker,
+            state_hub,
             notify_worker,
-            audio_worker,
-            mpris_worker,
-            system_worker,
-            brightness_worker,
-            bluetooth_worker,
-            network_worker,
-            calendar_worker,
+            bluetooth_agent_worker,
+            network_secret_worker,
             pending_bluetooth_request: None,
             pending_network_request: None,
             bars,
@@ -340,109 +247,20 @@ impl SimpleComponent for App {
 
     fn update(&mut self, msg: Self::Input, _sender: ComponentSender<Self>) {
         match msg {
-            AppMsg::Hypr(state) => {
-                for bar in &self.bars {
-                    bar.sender().send(bar::BarInput::Hypr(state.clone())).ok();
-                }
-            }
-            AppMsg::Clock(s) => {
-                for bar in &self.bars {
-                    bar.sender().send(bar::BarInput::Clock(s.clone())).ok();
-                }
-            }
             AppMsg::Notify(n) => {
-                self.notifications.push(n.clone());
-                if !self.dnd {
-                    for bar in &self.bars {
-                        bar.sender().send(bar::BarInput::Notify(n.clone())).ok();
-                    }
+                state::add_notification(n.clone());
+                if !self.route.dnd() {
+                    self.bars.sender().send(bars::BarsInput::Notify(n)).ok();
                 }
-                self.send_notifications_update();
-            }
-            AppMsg::Audio(state) => {
-                tracing::debug!(
-                    sinks = state.sinks.len(),
-                    sources = state.sources.len(),
-                    "App forwarding audio state"
-                );
-                for bar in &self.bars {
-                    bar.sender().send(bar::BarInput::Audio(state.clone())).ok();
-                }
-                self.sidebar
-                    .sender()
-                    .send(sidebar::SidebarInput::Audio(state))
-                    .ok();
-            }
-            AppMsg::Media(state) => {
-                for bar in &self.bars {
-                    bar.sender().send(bar::BarInput::Media(state.clone())).ok();
-                }
-                self.sidebar
-                    .sender()
-                    .send(sidebar::SidebarInput::Media(state))
-                    .ok();
-            }
-            AppMsg::System(state) => {
-                for bar in &self.bars {
-                    bar.sender().send(bar::BarInput::System(state.clone())).ok();
-                }
-                self.sidebar
-                    .sender()
-                    .send(sidebar::SidebarInput::System(state))
-                    .ok();
-            }
-            AppMsg::Brightness(state) => {
-                for bar in &self.bars {
-                    bar.sender()
-                        .send(bar::BarInput::Brightness(state.clone()))
-                        .ok();
-                }
-                self.sidebar
-                    .sender()
-                    .send(sidebar::SidebarInput::Brightness(state))
-                    .ok();
-            }
-            AppMsg::Bluetooth(state) => {
-                for bar in &self.bars {
-                    bar.sender()
-                        .send(bar::BarInput::Bluetooth(state.clone()))
-                        .ok();
-                }
-                self.sidebar
-                    .sender()
-                    .send(sidebar::SidebarInput::Bluetooth(state))
-                    .ok();
-            }
-            AppMsg::Network(state) => {
-                for bar in &self.bars {
-                    bar.sender()
-                        .send(bar::BarInput::Network(state.clone()))
-                        .ok();
-                }
-                self.sidebar
-                    .sender()
-                    .send(sidebar::SidebarInput::Network(state))
-                    .ok();
-            }
-            AppMsg::Calendar(state) => {
-                self.sidebar
-                    .sender()
-                    .send(sidebar::SidebarInput::Calendar(state))
-                    .ok();
             }
             AppMsg::BluetoothAgentRequest(req) => self.handle_bluetooth_agent_request(req),
             AppMsg::NetworkSecretRequest(req) => self.handle_network_secret_request(req),
             AppMsg::Ipc(cmd) => self.handle_ipc(cmd),
             AppMsg::RouteChanged(route) => self.apply_route(route),
-            AppMsg::Bar(output) => self.handle_bar_output(output),
-            AppMsg::PowerPopup(output) => self.handle_power_popup_output(output),
-            AppMsg::RunPopup(output) => self.handle_run_popup_output(output),
             AppMsg::BluetoothPairingPopup(output) => {
                 self.handle_bluetooth_pairing_popup_output(output)
             }
             AppMsg::WifiPasswordPopup(output) => self.handle_wifi_password_popup_output(output),
-            AppMsg::Sidebar(output) => self.handle_sidebar_output(output),
-            AppMsg::Scrim(output) => self.handle_scrim_output(output),
         }
     }
 }
@@ -478,10 +296,7 @@ impl App {
     }
 
     fn apply_route(&mut self, route: UiRoute) {
-        if route.dnd != self.dnd {
-            self.dnd = route.dnd;
-            self.send_notifications_update();
-        }
+        state::set_dnd(route.dnd);
 
         let need_scrim = route.popup_visible();
 
@@ -598,35 +413,6 @@ impl App {
             self.scrim.sender().send(scrim::ScrimInput::Show).ok();
         } else {
             self.scrim.sender().send(scrim::ScrimInput::Hide).ok();
-        }
-    }
-
-    fn handle_bar_output(&self, output: bar::BarOutput) {
-        match output {
-            bar::BarOutput::TogglePopup(name) => self.route.toggle_popup(name),
-            bar::BarOutput::ToggleSidebar(route) => self.route.toggle_sidebar(route),
-            bar::BarOutput::SwitchWorkspace(id) => {
-                self.hypr.switch_workspace(id);
-            }
-        }
-    }
-
-    fn handle_power_popup_output(&self, output: popups::PowerPopupOutput) {
-        match output {
-            popups::PowerPopupOutput::PowerAction(action) => {
-                self.request_power_action(action);
-            }
-            popups::PowerPopupOutput::Dismissed => {
-                self.route.dismiss_popup();
-            }
-        }
-    }
-
-    fn handle_run_popup_output(&self, output: popups::RunPopupOutput) {
-        match output {
-            popups::RunPopupOutput::Dismissed => {
-                self.route.dismiss_popup();
-            }
         }
     }
 
@@ -778,152 +564,6 @@ impl App {
                 self.route.dismiss_popup();
             }
         }
-    }
-
-    fn handle_sidebar_output(&mut self, output: sidebar::SidebarOutput) {
-        match output {
-            sidebar::SidebarOutput::Dismissed => {
-                if self.route.state().sidebar.is_some() {
-                    self.route.close_sidebar();
-                }
-            }
-            sidebar::SidebarOutput::Audio(action) => match action {
-                sidebar::panels::audio::AudioPanelOutput::SetDefaultSink(id) => {
-                    self.audio.set_default_sink(id);
-                }
-                sidebar::panels::audio::AudioPanelOutput::SetDefaultSource(id) => {
-                    self.audio.set_default_source(id);
-                }
-                sidebar::panels::audio::AudioPanelOutput::SetVolume(id, volume) => {
-                    self.audio.set_volume(id, volume);
-                }
-                sidebar::panels::audio::AudioPanelOutput::SetMute(id, muted) => {
-                    self.audio.set_mute(id, muted);
-                }
-            },
-            sidebar::SidebarOutput::Media(action) => match action {
-                sidebar::panels::media::MediaPanelOutput::SetActivePlayer(bus) => {
-                    self.mpris.set_active_player(bus);
-                }
-                sidebar::panels::media::MediaPanelOutput::PlayPause(bus) => {
-                    self.mpris.play_pause(bus);
-                }
-                sidebar::panels::media::MediaPanelOutput::Previous(bus) => {
-                    self.mpris.previous(bus);
-                }
-                sidebar::panels::media::MediaPanelOutput::Next(bus) => {
-                    self.mpris.next(bus);
-                }
-                sidebar::panels::media::MediaPanelOutput::Seek(bus, pos) => {
-                    self.mpris.seek(bus, pos);
-                }
-            },
-            sidebar::SidebarOutput::Brightness(pct) => {
-                self.brightness.set_percentage(pct);
-            }
-            sidebar::SidebarOutput::Bluetooth(action) => match action {
-                sidebar::panels::bluetooth::BluetoothPanelOutput::SetEnabled(enabled) => {
-                    self.bluetooth.set_enabled(enabled);
-                }
-                sidebar::panels::bluetooth::BluetoothPanelOutput::StartDiscovery => {
-                    self.bluetooth.start_discovery();
-                }
-                sidebar::panels::bluetooth::BluetoothPanelOutput::StopDiscovery => {
-                    self.bluetooth.stop_discovery();
-                }
-                sidebar::panels::bluetooth::BluetoothPanelOutput::Connect(path) => {
-                    self.bluetooth.connect(path);
-                }
-                sidebar::panels::bluetooth::BluetoothPanelOutput::Disconnect(path) => {
-                    self.bluetooth.disconnect(path);
-                }
-                sidebar::panels::bluetooth::BluetoothPanelOutput::Pair(path) => {
-                    self.bluetooth.pair(path);
-                }
-                sidebar::panels::bluetooth::BluetoothPanelOutput::Forget(path) => {
-                    self.bluetooth.forget(path);
-                }
-            },
-            sidebar::SidebarOutput::Network(action) => match action {
-                sidebar::panels::network::NetworkPanelOutput::SetWirelessEnabled(enabled) => {
-                    self.network.set_wireless_enabled(enabled);
-                }
-                sidebar::panels::network::NetworkPanelOutput::ToggleWired { path, device_path } => {
-                    self.network.toggle_wired(path, device_path);
-                }
-                sidebar::panels::network::NetworkPanelOutput::ToggleVpn { path } => {
-                    self.network.toggle_vpn(path);
-                }
-                sidebar::panels::network::NetworkPanelOutput::ConnectWifi {
-                    ap_path,
-                    device_path,
-                    connection_path,
-                } => {
-                    self.network
-                        .connect_wifi(ap_path, device_path, connection_path);
-                }
-                sidebar::panels::network::NetworkPanelOutput::Disconnect(active_path) => {
-                    self.network.disconnect(active_path);
-                }
-                sidebar::panels::network::NetworkPanelOutput::ScanWifi { device_path } => {
-                    self.network.scan_wifi(device_path);
-                }
-            },
-            sidebar::SidebarOutput::Notifications(action) => match action {
-                sidebar::panels::notifications::NotificationsPanelOutput::Close(id) => {
-                    self.notifications.retain(|n| n.id != id);
-                    self.send_notifications_update();
-                }
-                sidebar::panels::notifications::NotificationsPanelOutput::Clear => {
-                    self.notifications.clear();
-                    self.send_notifications_update();
-                }
-                sidebar::panels::notifications::NotificationsPanelOutput::ToggleDnd => {
-                    self.route.toggle_dnd();
-                }
-            },
-            sidebar::SidebarOutput::OpenPopup(name) => {
-                self.route.show_popup(name);
-            }
-        }
-    }
-
-    fn send_notifications_update(&self) {
-        self.sidebar
-            .sender()
-            .send(sidebar::SidebarInput::Notifications(
-                self.notifications.clone(),
-                self.dnd,
-            ))
-            .ok();
-    }
-
-    fn handle_scrim_output(&self, output: scrim::ScrimOutput) {
-        match output {
-            scrim::ScrimOutput::Dismissed => {
-                self.route.dismiss_popup();
-                self.route.close_sidebar();
-            }
-        }
-    }
-
-    fn request_power_action(&self, action: power::PowerAction) {
-        let handle = self.runtime.handle().clone();
-        handle.spawn(async move {
-            if action == power::PowerAction::Lock {
-                if let Err(e) = tokio::process::Command::new("loginctl")
-                    .args(["lock-session"])
-                    .output()
-                    .await
-                {
-                    tracing::error!("lock session failed: {e}");
-                }
-                return;
-            }
-            if let Err(e) = power::request(action).await {
-                tracing::error!("power action {action:?} failed: {e}");
-            }
-        });
     }
 
     fn cancel_pending_bluetooth_request(&mut self) {

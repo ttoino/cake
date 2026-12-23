@@ -69,3 +69,35 @@ pub async fn request(action: PowerAction) -> Result<()> {
     };
     res.map_err(|e| anyhow!("{} failed: {e}", action.method()))
 }
+
+/// Cloneable action handle for power menu requests.
+#[derive(Clone)]
+pub struct PowerHandle {
+    handle: tokio::runtime::Handle,
+}
+
+impl PowerHandle {
+    pub fn new(handle: tokio::runtime::Handle) -> Self {
+        Self { handle }
+    }
+
+    /// Spawn a power action (or session lock) without blocking the UI.
+    pub fn request(&self, action: PowerAction) {
+        let handle = self.handle.clone();
+        handle.spawn(async move {
+            if action == PowerAction::Lock {
+                if let Err(e) = tokio::process::Command::new("loginctl")
+                    .args(["lock-session"])
+                    .output()
+                    .await
+                {
+                    tracing::error!("lock session failed: {e}");
+                }
+                return;
+            }
+            if let Err(e) = request(action).await {
+                tracing::error!("power action {action:?} failed: {e}");
+            }
+        });
+    }
+}

@@ -7,7 +7,8 @@
 use gtk::prelude::*;
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
-use crate::services::bluetooth::{BluetoothDevice, BluetoothState};
+use crate::services::bluetooth::{BluetoothDevice, BluetoothHandle, BluetoothState};
+use crate::state;
 use crate::theme::icons;
 
 /// Messages the Bluetooth panel accepts.
@@ -16,32 +17,11 @@ pub enum BluetoothPanelInput {
     Update(BluetoothState),
     ShowDiscovery,
     ShowMain,
-    DeviceAction(DeviceRowOutput),
-}
-
-/// Messages the Bluetooth panel emits.
-#[derive(Debug, Clone)]
-pub enum BluetoothPanelOutput {
-    SetEnabled(bool),
-    StartDiscovery,
-    StopDiscovery,
-    Connect(String),
-    Disconnect(String),
-    Pair(String),
-    Forget(String),
-}
-
-/// Messages a single device row emits.
-#[derive(Debug, Clone)]
-pub enum DeviceRowOutput {
-    Connect(String),
-    Disconnect(String),
-    Pair(String),
-    Forget(String),
 }
 
 /// Bluetooth panel state.
 pub struct BluetoothPanel {
+    bluetooth: BluetoothHandle,
     state: BluetoothState,
     stack: gtk::Stack,
     power_switch: gtk::Switch,
@@ -53,9 +33,9 @@ pub struct BluetoothPanel {
 
 #[relm4::component(pub)]
 impl SimpleComponent for BluetoothPanel {
-    type Init = ();
+    type Init = BluetoothHandle;
     type Input = BluetoothPanelInput;
-    type Output = BluetoothPanelOutput;
+    type Output = ();
 
     view! {
         root = gtk::Box {
@@ -71,10 +51,15 @@ impl SimpleComponent for BluetoothPanel {
     }
 
     fn init(
-        _: Self::Init,
+        bluetooth: Self::Init,
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
+        state::BLUETOOTH.subscribe_optional(sender.input_sender(), |state| {
+            Some(BluetoothPanelInput::Update(state.clone()))
+        });
+        let initial = state::BLUETOOTH.read().clone();
+
         let stack = gtk::Stack::builder().vexpand(true).build();
         let stack_view = stack.clone();
 
@@ -100,9 +85,9 @@ impl SimpleComponent for BluetoothPanel {
             .active(false)
             .valign(gtk::Align::Center)
             .build();
-        let s = sender.clone();
+        let power_handle = bluetooth.clone();
         let power_handler = power_switch.connect_state_set(move |_, active| {
-            let _ = s.output(BluetoothPanelOutput::SetEnabled(active));
+            power_handle.set_enabled(active);
             gtk::glib::Propagation::Proceed
         });
         header.append(&power_switch);
@@ -169,8 +154,9 @@ impl SimpleComponent for BluetoothPanel {
         stack.add_named(&discovery_page, Some("discovery"));
         stack.set_visible_child_name("main");
 
-        let model = BluetoothPanel {
-            state: BluetoothState::default(),
+        let mut model = BluetoothPanel {
+            bluetooth,
+            state: initial,
             stack,
             power_switch,
             power_handler,
@@ -178,74 +164,71 @@ impl SimpleComponent for BluetoothPanel {
             nearby_list,
             discovering_label,
         };
+        model.apply_state();
         let widgets = view_output!();
         ComponentParts { model, widgets }
     }
 
-    fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
+    fn update(&mut self, msg: Self::Input, _sender: ComponentSender<Self>) {
         match msg {
             BluetoothPanelInput::Update(state) => {
                 self.state = state;
-                tracing::debug!(
-                    "bluetooth panel update: available={} enabled={} paired={} nearby={}",
-                    self.state.available,
-                    self.state.enabled,
-                    self.state.paired_devices.len(),
-                    self.state.nearby_devices.len()
-                );
-                self.power_switch.block_signal(&self.power_handler);
-                self.power_switch.set_active(self.state.enabled);
-                self.power_switch.unblock_signal(&self.power_handler);
-
-                self.rebuild_paired_list(&sender);
-                self.rebuild_nearby_list(&sender);
-
-                self.discovering_label.set_visible(self.state.discovering);
-                self.discovering_label.set_text(if self.state.discovering {
-                    "Scanning…"
-                } else {
-                    "Not scanning"
-                });
+                self.apply_state();
             }
             BluetoothPanelInput::ShowDiscovery => {
                 self.stack.set_visible_child_name("discovery");
-                let _ = sender.output(BluetoothPanelOutput::StartDiscovery);
+                self.bluetooth.start_discovery();
             }
             BluetoothPanelInput::ShowMain => {
                 self.stack.set_visible_child_name("main");
-                let _ = sender.output(BluetoothPanelOutput::StopDiscovery);
-            }
-            BluetoothPanelInput::DeviceAction(action) => {
-                let _ = sender.output(match action {
-                    DeviceRowOutput::Connect(path) => BluetoothPanelOutput::Connect(path),
-                    DeviceRowOutput::Disconnect(path) => BluetoothPanelOutput::Disconnect(path),
-                    DeviceRowOutput::Pair(path) => BluetoothPanelOutput::Pair(path),
-                    DeviceRowOutput::Forget(path) => BluetoothPanelOutput::Forget(path),
-                });
+                self.bluetooth.stop_discovery();
             }
         }
     }
 }
 
 impl BluetoothPanel {
-    fn rebuild_paired_list(&self, sender: &ComponentSender<Self>) {
+    fn apply_state(&mut self) {
+        tracing::debug!(
+            "bluetooth panel update: available={} enabled={} paired={} nearby={}",
+            self.state.available,
+            self.state.enabled,
+            self.state.paired_devices.len(),
+            self.state.nearby_devices.len()
+        );
+        self.power_switch.block_signal(&self.power_handler);
+        self.power_switch.set_active(self.state.enabled);
+        self.power_switch.unblock_signal(&self.power_handler);
+
+        self.rebuild_paired_list();
+        self.rebuild_nearby_list();
+
+        self.discovering_label.set_visible(self.state.discovering);
+        self.discovering_label.set_text(if self.state.discovering {
+            "Scanning…"
+        } else {
+            "Not scanning"
+        });
+    }
+
+    fn rebuild_paired_list(&self) {
         while let Some(child) = self.paired_list.first_child() {
             self.paired_list.remove(&child);
         }
 
         for device in &self.state.paired_devices {
-            let row = build_device_row(device, true, sender);
+            let row = build_device_row(device, true, &self.bluetooth);
             self.paired_list.append(&row);
         }
     }
 
-    fn rebuild_nearby_list(&self, sender: &ComponentSender<Self>) {
+    fn rebuild_nearby_list(&self) {
         while let Some(child) = self.nearby_list.first_child() {
             self.nearby_list.remove(&child);
         }
 
         for device in &self.state.nearby_devices {
-            let row = build_device_row(device, false, sender);
+            let row = build_device_row(device, false, &self.bluetooth);
             self.nearby_list.append(&row);
         }
     }
@@ -254,7 +237,7 @@ impl BluetoothPanel {
 fn build_device_row(
     device: &BluetoothDevice,
     is_paired: bool,
-    sender: &ComponentSender<BluetoothPanel>,
+    bluetooth: &BluetoothHandle,
 ) -> gtk::Box {
     let row = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
@@ -306,24 +289,18 @@ fn build_device_row(
     // Left click toggles connection for paired devices or pairs new ones.
     let left_click = gtk::GestureClick::new();
     let path = device.path.clone();
-    let s = sender.clone();
+    let handle = bluetooth.clone();
     let connected = device.connected;
     let paired = is_paired;
     left_click.connect_pressed(move |_, _, _, _| {
         if paired {
             if connected {
-                s.input(BluetoothPanelInput::DeviceAction(
-                    DeviceRowOutput::Disconnect(path.clone()),
-                ));
+                handle.disconnect(path.clone());
             } else {
-                s.input(BluetoothPanelInput::DeviceAction(DeviceRowOutput::Connect(
-                    path.clone(),
-                )));
+                handle.connect(path.clone());
             }
         } else {
-            s.input(BluetoothPanelInput::DeviceAction(DeviceRowOutput::Pair(
-                path.clone(),
-            )));
+            handle.pair(path.clone());
         }
     });
     row.add_controller(left_click);
@@ -333,7 +310,7 @@ fn build_device_row(
     right_click.set_button(gtk::gdk::BUTTON_SECONDARY);
     let path = device.path.clone();
     let connected = device.connected;
-    let s = sender.clone();
+    let handle = bluetooth.clone();
     right_click.connect_pressed(move |gesture, _, x, y| {
         let popover = gtk::Popover::new();
         let vbox = gtk::Box::builder()
@@ -349,12 +326,12 @@ fn build_device_row(
         let toggle_btn = gtk::Button::builder().label(toggle_label).build();
         let p = path.clone();
         let conn = connected;
-        let sx = s.clone();
+        let toggle_handle = handle.clone();
         toggle_btn.connect_clicked(move |_| {
             if conn {
-                let _ = sx.output(BluetoothPanelOutput::Disconnect(p.clone()));
+                toggle_handle.disconnect(p.clone());
             } else {
-                let _ = sx.output(BluetoothPanelOutput::Connect(p.clone()));
+                toggle_handle.connect(p.clone());
             }
         });
         vbox.append(&toggle_btn);
@@ -365,9 +342,9 @@ fn build_device_row(
                 .css_classes(["destructive-action"])
                 .build();
             let p = path.clone();
-            let sx = s.clone();
+            let forget_handle = handle.clone();
             forget_btn.connect_clicked(move |_| {
-                let _ = sx.output(BluetoothPanelOutput::Forget(p.clone()));
+                forget_handle.forget(p.clone());
             });
             vbox.append(&forget_btn);
         }

@@ -5,20 +5,14 @@
 use gtk::prelude::*;
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
-use crate::services::brightness::BrightnessState;
+use crate::services::brightness::{BrightnessHandle, BrightnessState};
+use crate::state;
 use crate::theme::icons;
 
 /// Messages the brightness panel accepts.
 #[derive(Debug)]
 pub enum BrightnessPanelInput {
     Update(BrightnessState),
-    SetValue(f64),
-}
-
-/// Messages the brightness panel emits.
-#[derive(Debug, Clone)]
-pub enum BrightnessPanelOutput {
-    SetPercentage(f64),
 }
 
 /// Brightness panel state.
@@ -31,9 +25,9 @@ pub struct BrightnessPanel {
 
 #[relm4::component(pub)]
 impl SimpleComponent for BrightnessPanel {
-    type Init = ();
+    type Init = BrightnessHandle;
     type Input = BrightnessPanelInput;
-    type Output = BrightnessPanelOutput;
+    type Output = ();
 
     view! {
         root = gtk::Box {
@@ -67,28 +61,33 @@ impl SimpleComponent for BrightnessPanel {
     }
 
     fn init(
-        _: Self::Init,
+        brightness: Self::Init,
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
+        state::BRIGHTNESS.subscribe_optional(sender.input_sender(), |state| {
+            Some(BrightnessPanelInput::Update(state.clone()))
+        });
+        let initial = state::BRIGHTNESS.read().clone();
+
         let label = gtk::Label::builder().build();
         let label_view = label.clone();
 
         let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
         let scale_view = scale.clone();
 
-        let s = sender.clone();
         let scale_handler = scale.connect_value_changed(move |scale| {
             let pct = scale.value() / 100.0;
-            s.output(BrightnessPanelOutput::SetPercentage(pct)).ok();
+            brightness.set_percentage(pct);
         });
 
         let model = BrightnessPanel {
-            state: BrightnessState::default(),
+            state: initial,
             scale,
             scale_handler,
             label,
         };
+        model.refresh_ui();
         let widgets = view_output!();
         ComponentParts { model, widgets }
     }
@@ -98,10 +97,6 @@ impl SimpleComponent for BrightnessPanel {
             BrightnessPanelInput::Update(state) => {
                 self.state = state;
                 self.refresh_ui();
-            }
-            BrightnessPanelInput::SetValue(_) => {
-                // User-driven updates come through the scale signal; this
-                // variant is unused but kept for symmetry.
             }
         }
     }

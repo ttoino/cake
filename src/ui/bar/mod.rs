@@ -5,4 +5,4 @@
 pub mod active_window;
 pub mod component;
 
-pub use component::{Bar, BarInit, BarInput, BarOutput};
+pub use component::{Bar, BarInit, BarInput};

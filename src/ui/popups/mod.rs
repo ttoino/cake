@@ -12,6 +12,6 @@ pub use bluetooth_pairing::{
     AgentRequestData, AgentResponse, BluetoothPairingPopup, BluetoothPairingPopupInput,
     BluetoothPairingPopupOutput,
 };
-pub use power::{PowerPopup, PowerPopupInput, PowerPopupOutput};
-pub use run::{RunPopup, RunPopupInput, RunPopupOutput};
+pub use power::{PowerPopup, PowerPopupInit, PowerPopupInput};
+pub use run::{RunPopup, RunPopupInput};
 pub use wifi_password::{WifiPasswordPopup, WifiPasswordPopupInput, WifiPasswordPopupOutput};

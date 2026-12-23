@@ -8,40 +8,21 @@ use gtk::prelude::*;
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
 use crate::services::network::{
-    NetworkState, VpnConnection, VpnKind, WifiNetwork, WiredConnection,
+    NetworkHandle, NetworkState, VpnConnection, VpnKind, WifiNetwork, WiredConnection,
 };
+use crate::state;
 use crate::theme::icons;
 
 /// Messages the network panel accepts.
 #[derive(Debug)]
 pub enum NetworkPanelInput {
     Update(NetworkState),
-}
-
-/// Messages the network panel emits.
-#[derive(Debug)]
-pub enum NetworkPanelOutput {
-    SetWirelessEnabled(bool),
-    ToggleWired {
-        path: String,
-        device_path: String,
-    },
-    ToggleVpn {
-        path: String,
-    },
-    ConnectWifi {
-        ap_path: String,
-        device_path: String,
-        connection_path: Option<String>,
-    },
-    Disconnect(String),
-    ScanWifi {
-        device_path: String,
-    },
+    ScanWifi,
 }
 
 /// Network panel state.
 pub struct NetworkPanel {
+    network: NetworkHandle,
     state: NetworkState,
     wifi_switch: gtk::Switch,
     wifi_handler: gtk::glib::SignalHandlerId,
@@ -52,9 +33,9 @@ pub struct NetworkPanel {
 
 #[relm4::component(pub)]
 impl SimpleComponent for NetworkPanel {
-    type Init = ();
+    type Init = NetworkHandle;
     type Input = NetworkPanelInput;
-    type Output = NetworkPanelOutput;
+    type Output = ();
 
     view! {
         root = gtk::Box {
@@ -96,10 +77,8 @@ impl SimpleComponent for NetworkPanel {
 
                     gtk::Button {
                         set_label: "Scan",
-                        connect_clicked[sender, state = model.state.clone()] => move |_| {
-                            if let Some(dev) = state.wifi.first().map(|n| n.device_path.clone()) {
-                                let _ = sender.output(NetworkPanelOutput::ScanWifi { device_path: dev });
-                            }
+                        connect_clicked[sender] => move |_| {
+                            sender.input(NetworkPanelInput::ScanWifi);
                         },
                     },
                 },
@@ -122,14 +101,19 @@ impl SimpleComponent for NetworkPanel {
     }
 
     fn init(
-        _: Self::Init,
+        network: Self::Init,
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
+        state::NETWORK.subscribe_optional(sender.input_sender(), |state| {
+            Some(NetworkPanelInput::Update(state.clone()))
+        });
+        let initial = state::NETWORK.read().clone();
+
         let wifi_switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
-        let s = sender.clone();
+        let switch_handle = network.clone();
         let wifi_handler = wifi_switch.connect_state_set(move |_, active| {
-            let _ = s.output(NetworkPanelOutput::SetWirelessEnabled(active));
+            switch_handle.set_wireless_enabled(active);
             gtk::glib::Propagation::Proceed
         });
 
@@ -147,13 +131,15 @@ impl SimpleComponent for NetworkPanel {
             .build();
 
         let model = NetworkPanel {
-            state: NetworkState::default(),
+            network,
+            state: initial,
             wifi_switch,
             wifi_handler,
             wired_list,
             wifi_list,
             vpn_list,
         };
+        model.apply_state();
         let wired_list_ref = model.wired_list.clone();
         let wifi_switch_ref = model.wifi_switch.clone();
         let wifi_list_ref = model.wifi_list.clone();
@@ -162,27 +148,34 @@ impl SimpleComponent for NetworkPanel {
         ComponentParts { model, widgets }
     }
 
-    fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
+    fn update(&mut self, msg: Self::Input, _sender: ComponentSender<Self>) {
         match msg {
             NetworkPanelInput::Update(state) => {
                 self.state = state;
-                self.wifi_switch.block_signal(&self.wifi_handler);
-                self.wifi_switch.set_active(self.state.wireless_enabled);
-                self.wifi_switch.unblock_signal(&self.wifi_handler);
-
-                rebuild_wired_list(&self.wired_list, &self.state.wired, &sender);
-                rebuild_wifi_list(&self.wifi_list, &self.state.wifi, &sender);
-                rebuild_vpn_list(&self.vpn_list, &self.state.vpn, &sender);
+                self.apply_state();
+            }
+            NetworkPanelInput::ScanWifi => {
+                if let Some(dev) = self.state.wifi.first() {
+                    self.network.scan_wifi(dev.device_path.clone());
+                }
             }
         }
     }
 }
 
-fn rebuild_wired_list(
-    list: &gtk::ListBox,
-    items: &[WiredConnection],
-    sender: &ComponentSender<NetworkPanel>,
-) {
+impl NetworkPanel {
+    fn apply_state(&self) {
+        self.wifi_switch.block_signal(&self.wifi_handler);
+        self.wifi_switch.set_active(self.state.wireless_enabled);
+        self.wifi_switch.unblock_signal(&self.wifi_handler);
+
+        rebuild_wired_list(&self.wired_list, &self.state.wired, &self.network);
+        rebuild_wifi_list(&self.wifi_list, &self.state.wifi, &self.network);
+        rebuild_vpn_list(&self.vpn_list, &self.state.vpn, &self.network);
+    }
+}
+
+fn rebuild_wired_list(list: &gtk::ListBox, items: &[WiredConnection], network: &NetworkHandle) {
     while let Some(child) = list.first_child() {
         list.remove(&child);
     }
@@ -231,12 +224,9 @@ fn rebuild_wired_list(
             .build();
         let path = item.path.clone();
         let device_path = item.device_path.clone();
-        let s = sender.clone();
+        let handle = network.clone();
         switch.connect_state_set(move |_, _active| {
-            let _ = s.output(NetworkPanelOutput::ToggleWired {
-                path: path.clone(),
-                device_path: device_path.clone(),
-            });
+            handle.toggle_wired(path.clone(), device_path.clone());
             gtk::glib::Propagation::Proceed
         });
         row.append(&switch);
@@ -245,11 +235,7 @@ fn rebuild_wired_list(
     }
 }
 
-fn rebuild_wifi_list(
-    list: &gtk::ListBox,
-    items: &[WifiNetwork],
-    sender: &ComponentSender<NetworkPanel>,
-) {
+fn rebuild_wifi_list(list: &gtk::ListBox, items: &[WifiNetwork], network: &NetworkHandle) {
     while let Some(child) = list.first_child() {
         list.remove(&child);
     }
@@ -312,18 +298,18 @@ fn rebuild_wifi_list(
         let connection_path = item.connection_path.clone();
         let active_path = item.active_connection_path.clone();
         let connected = item.connected;
-        let s = sender.clone();
+        let handle = network.clone();
         click.connect_pressed(move |_, _, _, _| {
             if connected {
                 if let Some(path) = active_path.clone() {
-                    let _ = s.output(NetworkPanelOutput::Disconnect(path));
+                    handle.disconnect(path);
                 }
             } else {
-                let _ = s.output(NetworkPanelOutput::ConnectWifi {
-                    ap_path: ap_path.clone(),
-                    device_path: device_path.clone(),
-                    connection_path: connection_path.clone(),
-                });
+                handle.connect_wifi(
+                    ap_path.clone(),
+                    device_path.clone(),
+                    connection_path.clone(),
+                );
             }
         });
         row.add_controller(click);
@@ -332,11 +318,7 @@ fn rebuild_wifi_list(
     }
 }
 
-fn rebuild_vpn_list(
-    list: &gtk::ListBox,
-    items: &[VpnConnection],
-    sender: &ComponentSender<NetworkPanel>,
-) {
+fn rebuild_vpn_list(list: &gtk::ListBox, items: &[VpnConnection], network: &NetworkHandle) {
     while let Some(child) = list.first_child() {
         list.remove(&child);
     }
@@ -407,9 +389,9 @@ fn rebuild_vpn_list(
             .valign(gtk::Align::Center)
             .build();
         let path = item.path.clone();
-        let s = sender.clone();
+        let handle = network.clone();
         switch.connect_state_set(move |_, _active| {
-            let _ = s.output(NetworkPanelOutput::ToggleVpn { path: path.clone() });
+            handle.toggle_vpn(path.clone());
             gtk::glib::Propagation::Proceed
         });
         row.append(&switch);

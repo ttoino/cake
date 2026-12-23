@@ -6,7 +6,8 @@
 use gtk::prelude::*;
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
-use crate::services::mpris::MprisState;
+use crate::services::mpris::{MprisHandle, MprisState};
+use crate::state;
 use crate::theme::icons;
 
 /// Messages the media panel accepts.
@@ -20,18 +21,9 @@ pub enum MediaPanelInput {
     Seek(i64),
 }
 
-/// Messages the media panel emits.
-#[derive(Debug, Clone)]
-pub enum MediaPanelOutput {
-    SetActivePlayer(String),
-    PlayPause(String),
-    Previous(String),
-    Next(String),
-    Seek(String, i64),
-}
-
 /// Media panel state.
 pub struct MediaPanel {
+    mpris: MprisHandle,
     state: MprisState,
 
     picture: gtk::Picture,
@@ -54,9 +46,9 @@ pub struct MediaPanel {
 
 #[relm4::component(pub)]
 impl SimpleComponent for MediaPanel {
-    type Init = ();
+    type Init = MprisHandle;
     type Input = MediaPanelInput;
-    type Output = MediaPanelOutput;
+    type Output = ();
 
     view! {
         root = gtk::Box {
@@ -141,10 +133,15 @@ impl SimpleComponent for MediaPanel {
     }
 
     fn init(
-        _: Self::Init,
+        mpris: Self::Init,
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
+        state::MEDIA.subscribe_optional(sender.input_sender(), |state| {
+            Some(MediaPanelInput::Update(state.clone()))
+        });
+        let initial = state::MEDIA.read().clone();
+
         let dropdown_model = gtk::StringList::new(&[]);
         let player_dropdown = gtk::DropDown::builder()
             .model(&dropdown_model)
@@ -222,7 +219,8 @@ impl SimpleComponent for MediaPanel {
         let total_time_label_view = total_time_label.clone();
 
         let model = MediaPanel {
-            state: MprisState::default(),
+            mpris,
+            state: initial,
             picture,
             title_label,
             artist_label,
@@ -238,11 +236,12 @@ impl SimpleComponent for MediaPanel {
             dropdown_handler,
         };
 
+        model.refresh_ui();
         let widgets = view_output!();
         ComponentParts { model, widgets }
     }
 
-    fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
+    fn update(&mut self, msg: Self::Input, _sender: ComponentSender<Self>) {
         match msg {
             MediaPanelInput::Update(state) => {
                 self.state = state;
@@ -250,28 +249,27 @@ impl SimpleComponent for MediaPanel {
             }
             MediaPanelInput::SelectPlayer(idx) => {
                 if let Some(player) = self.state.players.get(idx) {
-                    let _ =
-                        sender.output(MediaPanelOutput::SetActivePlayer(player.bus_name.clone()));
+                    self.mpris.set_active_player(player.bus_name.clone());
                 }
             }
             MediaPanelInput::PlayPause => {
                 if let Some(bus) = active_bus(&self.state) {
-                    let _ = sender.output(MediaPanelOutput::PlayPause(bus));
+                    self.mpris.play_pause(bus);
                 }
             }
             MediaPanelInput::Previous => {
                 if let Some(bus) = active_bus(&self.state) {
-                    let _ = sender.output(MediaPanelOutput::Previous(bus));
+                    self.mpris.previous(bus);
                 }
             }
             MediaPanelInput::Next => {
                 if let Some(bus) = active_bus(&self.state) {
-                    let _ = sender.output(MediaPanelOutput::Next(bus));
+                    self.mpris.next(bus);
                 }
             }
             MediaPanelInput::Seek(pos) => {
                 if let Some(bus) = active_bus(&self.state) {
-                    let _ = sender.output(MediaPanelOutput::Seek(bus, pos));
+                    self.mpris.seek(bus, pos);
                 }
             }
         }

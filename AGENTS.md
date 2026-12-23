@@ -54,7 +54,7 @@ GitHub Actions runs independent jobs on PRs/pushes to `rust`:
 - `Cargo.toml`: crate metadata and dependencies
 - `src/main.rs`: binary entry point
 - `src/lib.rs`: library entry point
-- `src/state.rs`: shared UI state and `StateHub` worker (target design; see Rules)
+- `src/state.rs`: shared UI state, notification helpers, and `StateHub` worker
 - `flake.nix`: Nix development shell
 - `PLAN.md`: migration status and history
 
@@ -101,8 +101,9 @@ App ──▶ Bars manager ──▶ Bar controllers (one per GdkMonitor)
   widgets inside one container (workspaces, notification rows, device rows).
 - **Relm4 first.** Use the primitive map in `src/ui/AGENTS.md`; don't
   hand-roll channels, subscriptions, or lifetimes Relm4 already owns.
-- **Migrate as you touch.** Some legacy paths still forward state through
-  `App`; convert a path to this design whenever you change it.
+- **No legacy forwarding paths.** Keep new services and components on this
+  flow; do not reintroduce App-forwarded state, parent state caches, or
+  component state seeding.
 
 `Reducer` and `MessageBroker` are intentionally unused: `SharedState` supports
 reading the current snapshot when a component is created, and explicit `Init`

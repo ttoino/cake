@@ -10,20 +10,15 @@ use gtk::prelude::*;
 use relm4::factory::{DynamicIndex, FactoryComponent, FactorySender, FactoryVecDeque};
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
+use crate::services::popup::{PopupName, RouteHandle};
 use crate::services::system::SystemState;
+use crate::state;
 use crate::theme::icons;
 
 /// Messages the system panel accepts.
 #[derive(Debug)]
 pub enum SystemPanelInput {
     Update(SystemState),
-}
-
-/// Messages the system panel emits.
-#[derive(Debug)]
-pub enum SystemPanelOutput {
-    OpenPower,
-    OpenRun,
 }
 
 /// A single system panel row.
@@ -180,14 +175,15 @@ impl FactoryComponent for SystemRow {
 
 /// System panel state.
 pub struct SystemPanel {
+    route: RouteHandle,
     rows: FactoryVecDeque<SystemRow>,
 }
 
 #[relm4::component(pub)]
 impl SimpleComponent for SystemPanel {
-    type Init = ();
+    type Init = RouteHandle;
     type Input = SystemPanelInput;
-    type Output = SystemPanelOutput;
+    type Output = ();
 
     view! {
         root = gtk::Box {
@@ -208,8 +204,8 @@ impl SimpleComponent for SystemPanel {
 
                 gtk::Button {
                     set_hexpand: true,
-                    connect_clicked[sender] => move |_| {
-                        let _ = sender.output(SystemPanelOutput::OpenPower);
+                    connect_clicked[route = model.route.clone()] => move |_| {
+                        route.show_popup(PopupName::Power);
                     },
                     #[wrap(Some)]
                     set_child = &gtk::Box {
@@ -226,8 +222,8 @@ impl SimpleComponent for SystemPanel {
 
                 gtk::Button {
                     set_hexpand: true,
-                    connect_clicked[sender] => move |_| {
-                        let _ = sender.output(SystemPanelOutput::OpenRun);
+                    connect_clicked[route = model.route.clone()] => move |_| {
+                        route.show_popup(PopupName::Run);
                     },
                     #[wrap(Some)]
                     set_child = &gtk::Box {
@@ -246,14 +242,20 @@ impl SimpleComponent for SystemPanel {
     }
 
     fn init(
-        _: Self::Init,
+        route: Self::Init,
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
+        state::SYSTEM.subscribe_optional(sender.input_sender(), |state| {
+            Some(SystemPanelInput::Update(state.clone()))
+        });
+        let initial = state::SYSTEM.read().clone();
+
         let rows = FactoryVecDeque::builder()
             .launch(gtk::ListBox::default())
             .detach();
-        let model = SystemPanel { rows };
+        let mut model = SystemPanel { route, rows };
+        sync_rows(&mut model.rows, build_rows(&initial));
         let rows_list = model.rows.widget().clone();
         let widgets = view_output!();
         ComponentParts { model, widgets }

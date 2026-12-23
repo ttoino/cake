@@ -5,6 +5,7 @@ use gtk::prelude::*;
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
 use crate::services::hypr::HyprState;
+use crate::state;
 use crate::ui::widgets::icon;
 
 /// Material Symbols codepoints for window state flags.
@@ -92,9 +93,14 @@ impl SimpleComponent for ActiveWindow {
     fn init(
         _: Self::Init,
         root: Self::Root,
-        _sender: ComponentSender<Self>,
+        sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
-        let model = ActiveWindow {
+        state::HYPR.subscribe_optional(sender.input_sender(), |state| {
+            Some(ActiveWindowInput::Update(state.clone()))
+        });
+        let initial = state::HYPR.read().clone();
+
+        let mut model = ActiveWindow {
             title: String::new(),
             has_client: false,
             floating: false,
@@ -103,6 +109,7 @@ impl SimpleComponent for ActiveWindow {
             pinned: false,
             xwayland: false,
         };
+        model.apply_state(&initial);
 
         let widgets = view_output!();
         ComponentParts { model, widgets }
@@ -110,25 +117,29 @@ impl SimpleComponent for ActiveWindow {
 
     fn update(&mut self, msg: Self::Input, _sender: ComponentSender<Self>) {
         match msg {
-            ActiveWindowInput::Update(state) => {
-                if let Some(client) = &state.active_window {
-                    self.title = client.title.clone();
-                    self.has_client = true;
-                    self.floating = client.floating;
-                    self.fullscreen = client.fullscreen;
-                    self.maximized = client.maximized;
-                    self.pinned = client.pinned;
-                    self.xwayland = client.xwayland;
-                } else {
-                    self.title = String::new();
-                    self.has_client = false;
-                    self.floating = false;
-                    self.fullscreen = false;
-                    self.maximized = false;
-                    self.pinned = false;
-                    self.xwayland = false;
-                }
-            }
+            ActiveWindowInput::Update(state) => self.apply_state(&state),
+        }
+    }
+}
+
+impl ActiveWindow {
+    fn apply_state(&mut self, state: &HyprState) {
+        if let Some(client) = &state.active_window {
+            self.title = client.title.clone();
+            self.has_client = true;
+            self.floating = client.floating;
+            self.fullscreen = client.fullscreen;
+            self.maximized = client.maximized;
+            self.pinned = client.pinned;
+            self.xwayland = client.xwayland;
+        } else {
+            self.title = String::new();
+            self.has_client = false;
+            self.floating = false;
+            self.fullscreen = false;
+            self.maximized = false;
+            self.pinned = false;
+            self.xwayland = false;
         }
     }
 }

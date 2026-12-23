@@ -11,21 +11,13 @@ use relm4::{
     factory::{DynamicIndex, FactoryComponent, FactorySender, FactoryVecDeque},
 };
 
-use crate::clock;
-use crate::services::{
-    audio::AudioState,
-    bluetooth::BluetoothState,
-    brightness::BrightnessState,
-    hypr::{HyprState, WORKSPACE_COUNT},
-    mpris::MprisState,
-    network::NetworkState,
-    notify::Notification,
-    popup::{PopupName, SidebarRoute},
-    system::SystemState,
-};
+use crate::services::hypr::{HyprHandle, HyprState, WORKSPACE_COUNT};
+use crate::services::notify::Notification;
+use crate::services::popup::{RouteHandle, SidebarRoute};
+use crate::state;
 use crate::ui::bar::active_window;
 use crate::ui::widgets::{
-    module_button::{ModuleButton, ModuleButtonInput, ModuleButtonOutput},
+    module_button::{ModuleButton, ModuleButtonInit},
     toggle_icon_button::{Occupancy, WorkspaceOutput},
 };
 use crate::ui::windows;
@@ -38,23 +30,8 @@ pub enum BarInput {
     Hypr(HyprState),
     Clock(String),
     Notify(Notification),
-    Audio(AudioState),
-    Media(MprisState),
-    System(SystemState),
-    Brightness(BrightnessState),
-    Bluetooth(BluetoothState),
-    Network(NetworkState),
     HideToast,
     WorkspaceClick(i32),
-    ModuleButtonClick(SidebarRoute),
-}
-
-/// Messages the bar emits.
-#[derive(Debug)]
-pub enum BarOutput {
-    TogglePopup(PopupName),
-    ToggleSidebar(SidebarRoute),
-    SwitchWorkspace(i32),
 }
 
 /// A single workspace item in the workspace factory.
@@ -100,24 +77,31 @@ pub struct BarInit {
     pub handle: tokio::runtime::Handle,
     /// The monitor this bar should be placed on.
     pub monitor: gtk::gdk::Monitor,
+    /// Shared navigation state for sidebar/popup actions.
+    pub route: RouteHandle,
+    /// Hyprland action handle for workspace switches.
+    pub hypr: HyprHandle,
 }
 
 /// Bar state.
 pub struct Bar {
-    hypr: HyprState,
     clock: String,
     toast: Option<Notification>,
     workspaces: FactoryVecDeque<WorkspaceItem>,
+    #[allow(dead_code)]
     active_window: Controller<active_window::ActiveWindow>,
-    module_buttons: Vec<(SidebarRoute, Controller<ModuleButton>)>,
+    #[allow(dead_code)]
+    module_buttons: Vec<Controller<ModuleButton>>,
     handle: tokio::runtime::Handle,
+    route: RouteHandle,
+    hypr: HyprHandle,
 }
 
 #[relm4::component(pub)]
 impl SimpleComponent for Bar {
     type Init = BarInit;
     type Input = BarInput;
-    type Output = BarOutput;
+    type Output = ();
 
     view! {
         root = gtk::ApplicationWindow {
@@ -160,8 +144,8 @@ impl SimpleComponent for Bar {
                             set_label: &model.clock,
 
                             add_controller = gtk::GestureClick {
-                                connect_pressed[sender] => move |_, _, _, _| {
-                                    let _ = sender.output(BarOutput::ToggleSidebar(SidebarRoute::Calendar));
+                                connect_pressed[route = model.route.clone()] => move |_, _, _, _| {
+                                    route.toggle_sidebar(SidebarRoute::Calendar);
                                 }
                             },
                         },
@@ -211,6 +195,15 @@ impl SimpleComponent for Bar {
     ) -> ComponentParts<Self> {
         windows::setup_bar(&root, BAR_HEIGHT, Some(&init.monitor));
 
+        state::HYPR.subscribe_optional(sender.input_sender(), |state| {
+            Some(BarInput::Hypr(state.clone()))
+        });
+        state::CLOCK.subscribe_optional(sender.input_sender(), |clock| {
+            Some(BarInput::Clock(clock.clone()))
+        });
+        let initial_hypr = state::HYPR.read().clone();
+        let initial_clock = state::CLOCK.read().clone();
+
         let mut workspaces =
             FactoryVecDeque::builder()
                 .launch_default()
@@ -219,14 +212,27 @@ impl SimpleComponent for Bar {
                 });
         {
             let mut guard = workspaces.guard();
-            for id in 1..=WORKSPACE_COUNT as i32 {
-                guard.push_back((id, Occupancy::Empty));
+            for ws in &initial_hypr.workspaces {
+                let occ = if initial_hypr.active_workspace == Some(ws.id) {
+                    Occupancy::Active
+                } else if ws.windows > 0 {
+                    Occupancy::Occupied
+                } else {
+                    Occupancy::Empty
+                };
+                guard.push_back((ws.id, occ));
+            }
+            if guard.len() < WORKSPACE_COUNT {
+                for id in 1..=WORKSPACE_COUNT as i32 {
+                    guard.push_back((id, Occupancy::Empty));
+                }
             }
         }
 
         let active_window = active_window::ActiveWindow::builder().launch(()).detach();
         let aw_box = active_window.widget().clone();
 
+        let route_handle = init.route.clone();
         let mut module_buttons = Vec::new();
         for route in [
             SidebarRoute::Audio,
@@ -237,13 +243,13 @@ impl SimpleComponent for Bar {
             SidebarRoute::Brightness,
             SidebarRoute::Notifications,
         ] {
-            let button = ModuleButton::builder().launch(route).forward(
-                sender.input_sender(),
-                |out| match out {
-                    ModuleButtonOutput::Click(r) => BarInput::ModuleButtonClick(r),
-                },
-            );
-            module_buttons.push((route, button));
+            let button = ModuleButton::builder()
+                .launch(ModuleButtonInit {
+                    route,
+                    route_handle: route_handle.clone(),
+                })
+                .detach();
+            module_buttons.push(button);
         }
 
         let module_box = gtk::Box::builder()
@@ -252,28 +258,23 @@ impl SimpleComponent for Bar {
             .build();
 
         let model = Bar {
-            hypr: HyprState::default(),
-            clock: clock::bar_label(&clock::now()),
+            clock: initial_clock,
             toast: None,
             workspaces,
             active_window,
             module_buttons,
             handle: init.handle,
+            route: init.route,
+            hypr: init.hypr,
         };
 
         let ws_box = model.workspaces.widget();
         let widgets = view_output!();
 
         // Append module button widgets to the bar in route order.
-        for (_, button) in &model.module_buttons {
+        for button in &model.module_buttons {
             module_box.append(button.widget());
         }
-
-        model
-            .active_window
-            .sender()
-            .send(active_window::ActiveWindowInput::Update(model.hypr.clone()))
-            .ok();
 
         ComponentParts { model, widgets }
     }
@@ -281,11 +282,6 @@ impl SimpleComponent for Bar {
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
         match msg {
             BarInput::Hypr(state) => {
-                self.active_window
-                    .sender()
-                    .send(active_window::ActiveWindowInput::Update(state.clone()))
-                    .ok();
-
                 let mut guard = self.workspaces.guard();
                 for (i, ws) in state.workspaces.iter().enumerate() {
                     let occ = if state.active_workspace == Some(ws.id) {
@@ -299,8 +295,6 @@ impl SimpleComponent for Bar {
                         guard[i].occupancy = occ;
                     }
                 }
-                drop(guard);
-                self.hypr = state;
             }
             BarInput::Clock(s) => {
                 self.clock = s;
@@ -316,46 +310,8 @@ impl SimpleComponent for Bar {
             }
             BarInput::HideToast => self.toast = None,
             BarInput::WorkspaceClick(id) => {
-                let _ = sender.output(BarOutput::SwitchWorkspace(id));
+                self.hypr.switch_workspace(id);
             }
-            BarInput::ModuleButtonClick(route) => {
-                let _ = sender.output(BarOutput::ToggleSidebar(route));
-            }
-            BarInput::Audio(state) => {
-                self.send_to_module_button(SidebarRoute::Audio, ModuleButtonInput::Audio(state));
-            }
-            BarInput::Media(state) => {
-                self.send_to_module_button(SidebarRoute::Media, ModuleButtonInput::Media(state));
-            }
-            BarInput::System(state) => {
-                self.send_to_module_button(SidebarRoute::System, ModuleButtonInput::System(state));
-            }
-            BarInput::Brightness(state) => {
-                self.send_to_module_button(
-                    SidebarRoute::Brightness,
-                    ModuleButtonInput::Brightness(state),
-                );
-            }
-            BarInput::Bluetooth(state) => {
-                self.send_to_module_button(
-                    SidebarRoute::Bluetooth,
-                    ModuleButtonInput::Bluetooth(state),
-                );
-            }
-            BarInput::Network(state) => {
-                self.send_to_module_button(
-                    SidebarRoute::Network,
-                    ModuleButtonInput::Network(state),
-                );
-            }
-        }
-    }
-}
-
-impl Bar {
-    fn send_to_module_button(&self, route: SidebarRoute, msg: ModuleButtonInput) {
-        if let Some((_, button)) = self.module_buttons.iter().find(|(r, _)| *r == route) {
-            let _ = button.sender().send(msg);
         }
     }
 }

@@ -1,27 +1,26 @@
 //! A right-bar module button: Material/Meterial Symbols icon + tooltip.
-//! Clicking it emits a `SidebarRoute` output.
-//!
-//! Each button is a standalone `SimpleComponent` that only receives updates for
-//! its own route, avoiding the previous broadcast-to-all-buttons pattern.
+//! Clicking it toggles its sidebar route through the injected `RouteHandle`.
 
 use gtk::prelude::*;
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
 use crate::services::network::ActiveConnection;
+use crate::services::popup::{RouteHandle, SidebarRoute};
 use crate::services::{
     audio::AudioState, bluetooth::BluetoothState, brightness::BrightnessState, mpris::MprisState,
-    network::NetworkState, popup::SidebarRoute, system::SystemState,
+    network::NetworkState, system::SystemState,
 };
+use crate::state;
 use crate::theme::icons;
 use crate::ui::widgets::icon;
 
 /// Variable-font volume icon codepoint from Meterial Symbols.
 const VOLUME_CODEPOINT: &str = "\u{FF003}";
 
-/// Output of a module button.
-#[derive(Debug)]
-pub enum ModuleButtonOutput {
-    Click(SidebarRoute),
+/// Initialization parameters for a module button.
+pub struct ModuleButtonInit {
+    pub route: SidebarRoute,
+    pub route_handle: RouteHandle,
 }
 
 /// Input of a module button.
@@ -38,6 +37,7 @@ pub enum ModuleButtonInput {
 /// A single module button.
 pub struct ModuleButton {
     route: SidebarRoute,
+    route_handle: RouteHandle,
     icon: gtk::Label,
     tooltip_text: String,
     visible: bool,
@@ -45,9 +45,9 @@ pub struct ModuleButton {
 
 #[relm4::component(pub)]
 impl SimpleComponent for ModuleButton {
-    type Init = SidebarRoute;
+    type Init = ModuleButtonInit;
     type Input = ModuleButtonInput;
-    type Output = ModuleButtonOutput;
+    type Output = ();
 
     view! {
         root = gtk::Button {
@@ -57,32 +57,89 @@ impl SimpleComponent for ModuleButton {
             #[watch]
             set_visible: model.visible,
 
-            connect_clicked[sender, route = model.route] => move |_| {
-                let _ = sender.output(ModuleButtonOutput::Click(route));
+            connect_clicked[route = model.route, route_handle = model.route_handle.clone()] => move |_| {
+                route_handle.toggle_sidebar(route);
             }
         }
     }
 
     fn init(
-        route: Self::Init,
+        init: Self::Init,
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
-        let icon = Self::default_icon_label_for(route);
+        let initial = match init.route {
+            SidebarRoute::Audio => {
+                state::AUDIO.subscribe_optional(sender.input_sender(), |state| {
+                    Some(ModuleButtonInput::Audio(state.clone()))
+                });
+                let snapshot = state::AUDIO.read().clone();
+                Some(ModuleButtonInput::Audio(snapshot))
+            }
+            SidebarRoute::Media => {
+                state::MEDIA.subscribe_optional(sender.input_sender(), |state| {
+                    Some(ModuleButtonInput::Media(state.clone()))
+                });
+                let snapshot = state::MEDIA.read().clone();
+                Some(ModuleButtonInput::Media(snapshot))
+            }
+            SidebarRoute::System => {
+                state::SYSTEM.subscribe_optional(sender.input_sender(), |state| {
+                    Some(ModuleButtonInput::System(state.clone()))
+                });
+                let snapshot = state::SYSTEM.read().clone();
+                Some(ModuleButtonInput::System(snapshot))
+            }
+            SidebarRoute::Brightness => {
+                state::BRIGHTNESS.subscribe_optional(sender.input_sender(), |state| {
+                    Some(ModuleButtonInput::Brightness(state.clone()))
+                });
+                let snapshot = state::BRIGHTNESS.read().clone();
+                Some(ModuleButtonInput::Brightness(snapshot))
+            }
+            SidebarRoute::Bluetooth => {
+                state::BLUETOOTH.subscribe_optional(sender.input_sender(), |state| {
+                    Some(ModuleButtonInput::Bluetooth(state.clone()))
+                });
+                let snapshot = state::BLUETOOTH.read().clone();
+                Some(ModuleButtonInput::Bluetooth(snapshot))
+            }
+            SidebarRoute::Network => {
+                state::NETWORK.subscribe_optional(sender.input_sender(), |state| {
+                    Some(ModuleButtonInput::Network(state.clone()))
+                });
+                let snapshot = state::NETWORK.read().clone();
+                Some(ModuleButtonInput::Network(snapshot))
+            }
+            SidebarRoute::Notifications | SidebarRoute::Calendar => None,
+        };
+
+        let icon = Self::default_icon_label_for(init.route);
         icon.set_can_target(false);
         root.set_child(Some(&icon));
 
-        let model = Self {
-            route,
+        let mut model = Self {
+            route: init.route,
+            route_handle: init.route_handle,
             icon,
-            tooltip_text: Self::default_tooltip_for(route).to_string(),
+            tooltip_text: Self::default_tooltip_for(init.route).to_string(),
             visible: true,
         };
+        if let Some(input) = initial {
+            model.apply_input(input);
+        }
+
         let widgets = view_output!();
         ComponentParts { model, widgets }
     }
 
     fn update(&mut self, msg: Self::Input, _sender: ComponentSender<Self>) {
+        self.apply_input(msg);
+    }
+}
+
+impl ModuleButton {
+    fn apply_input(&mut self, msg: ModuleButtonInput) {
         match msg {
             ModuleButtonInput::Audio(state) if self.route == SidebarRoute::Audio => {
                 if let Some(device) = state.sinks.iter().find(|d| d.is_default) {
@@ -261,19 +318,7 @@ impl SimpleComponent for ModuleButton {
             ModuleButtonInput::Network(_) => {}
         }
     }
-}
 
-fn brightness_icon_for(percentage: f64) -> &'static str {
-    if percentage < 0.33 {
-        icons::BRIGHTNESS_LOW
-    } else if percentage < 0.67 {
-        icons::BRIGHTNESS_MEDIUM
-    } else {
-        icons::BRIGHTNESS_HIGH
-    }
-}
-
-impl ModuleButton {
     fn default_icon_label_for(route: SidebarRoute) -> gtk::Label {
         if route == SidebarRoute::Audio {
             icon::default_label(
@@ -315,5 +360,15 @@ impl ModuleButton {
         self.icon.set_label(label);
         self.icon
             .set_css_classes(&classes.iter().map(|s| s.as_str()).collect::<Vec<_>>());
+    }
+}
+
+fn brightness_icon_for(percentage: f64) -> &'static str {
+    if percentage < 0.33 {
+        icons::BRIGHTNESS_LOW
+    } else if percentage < 0.67 {
+        icons::BRIGHTNESS_MEDIUM
+    } else {
+        icons::BRIGHTNESS_HIGH
     }
 }

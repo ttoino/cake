@@ -10,12 +10,14 @@ use gtk::prelude::*;
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
 use crate::services::calendar::{CalendarEvent, CalendarState};
+use crate::state;
 
 /// Messages the calendar panel accepts.
 #[derive(Debug)]
 pub enum CalendarPanelInput {
     Update(CalendarState),
     Select(NaiveDate),
+    Refresh,
 }
 
 /// Calendar panel state.
@@ -61,13 +63,18 @@ impl SimpleComponent for CalendarPanel {
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
+        state::CALENDAR.subscribe_optional(sender.input_sender(), |state| {
+            Some(CalendarPanelInput::Update(state.clone()))
+        });
+        let initial = state::CALENDAR.read().clone();
+
         let event_list = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .build();
 
         let selected = Local::now().date_naive();
         let mut model = CalendarPanel {
-            events: Vec::new(),
+            events: initial.events,
             selected,
             calendar: gtk::Calendar::new(),
             event_list: event_list.clone(),
@@ -84,12 +91,12 @@ impl SimpleComponent for CalendarPanel {
 
         let s = sender.clone();
         widgets.calendar_widget.connect_next_month(move |_| {
-            s.input(CalendarPanelInput::Update(CalendarState::default()));
+            s.input(CalendarPanelInput::Refresh);
         });
 
         let s = sender;
         widgets.calendar_widget.connect_prev_month(move |_| {
-            s.input(CalendarPanelInput::Update(CalendarState::default()));
+            s.input(CalendarPanelInput::Refresh);
         });
 
         refresh(&model);
@@ -106,6 +113,7 @@ impl SimpleComponent for CalendarPanel {
                 self.selected = date;
                 refresh(self);
             }
+            CalendarPanelInput::Refresh => refresh(self),
         }
     }
 }

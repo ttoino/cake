@@ -12,6 +12,7 @@ pub mod clock;
 pub mod config;
 pub mod error;
 pub mod services;
+pub mod state;
 pub mod theme;
 pub mod ui;
 

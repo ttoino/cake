@@ -4,6 +4,7 @@
 use gtk::prelude::*;
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
+use crate::services::popup::RouteHandle;
 use crate::ui::windows;
 
 const SCRIM_CSS_CLASS: &str = "scrim";
@@ -15,22 +16,17 @@ pub enum ScrimInput {
     Hide,
 }
 
-/// Messages the scrim emits.
-#[derive(Debug)]
-pub enum ScrimOutput {
-    Dismissed,
-}
-
 /// Scrim state.
 pub struct Scrim {
     visible: bool,
+    route: RouteHandle,
 }
 
 #[relm4::component(pub)]
 impl SimpleComponent for Scrim {
-    type Init = ();
+    type Init = RouteHandle;
     type Input = ScrimInput;
-    type Output = ScrimOutput;
+    type Output = ();
 
     view! {
         root = gtk::ApplicationWindow {
@@ -39,20 +35,24 @@ impl SimpleComponent for Scrim {
             set_visible: model.visible,
 
             add_controller = gtk::GestureClick {
-                connect_pressed[sender] => move |_, _, _, _| {
-                    let _ = sender.output(ScrimOutput::Dismissed);
+                connect_pressed[route = model.route.clone()] => move |_, _, _, _| {
+                    route.dismiss_popup();
+                    route.close_sidebar();
                 },
             },
         }
     }
 
     fn init(
-        _: Self::Init,
+        route: Self::Init,
         root: Self::Root,
-        sender: ComponentSender<Self>,
+        _sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
         windows::setup_scrim(&root);
-        let model = Scrim { visible: false };
+        let model = Scrim {
+            visible: false,
+            route,
+        };
         let widgets = view_output!();
         ComponentParts { model, widgets }
     }

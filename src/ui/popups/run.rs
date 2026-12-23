@@ -5,6 +5,7 @@ use gtk::prelude::*;
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
 use crate::services::launcher;
+use crate::services::popup::RouteHandle;
 use crate::ui::windows;
 
 /// Messages the run popup accepts.
@@ -16,25 +17,20 @@ pub enum RunPopupInput {
     Launch(String),
 }
 
-/// Messages the run popup emits.
-#[derive(Debug)]
-pub enum RunPopupOutput {
-    Dismissed,
-}
-
 /// Run popup state.
 pub struct RunPopup {
     visible: bool,
     apps: Vec<launcher::AppEntry>,
     list: gtk::Box,
     entry: gtk::Entry,
+    route: RouteHandle,
 }
 
 #[relm4::component(pub)]
 impl SimpleComponent for RunPopup {
-    type Init = ();
+    type Init = RouteHandle;
     type Input = RunPopupInput;
-    type Output = RunPopupOutput;
+    type Output = ();
 
     view! {
         root = gtk::ApplicationWindow {
@@ -74,9 +70,9 @@ impl SimpleComponent for RunPopup {
             },
 
             add_controller = gtk::EventControllerKey {
-                connect_key_pressed[sender] => move |_, key, _, _| {
+                connect_key_pressed[route = model.route.clone()] => move |_, key, _, _| {
                     if key == gtk::gdk::Key::Escape {
-                        let _ = sender.output(RunPopupOutput::Dismissed);
+                        route.dismiss_popup();
                         gtk::glib::Propagation::Stop
                     } else {
                         gtk::glib::Propagation::Proceed
@@ -87,7 +83,7 @@ impl SimpleComponent for RunPopup {
     }
 
     fn init(
-        _: Self::Init,
+        route: Self::Init,
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
@@ -106,6 +102,7 @@ impl SimpleComponent for RunPopup {
             apps,
             list: list_box.clone(),
             entry: gtk::Entry::new(),
+            route,
         };
 
         // Render the initial list of all apps.
@@ -132,10 +129,12 @@ impl SimpleComponent for RunPopup {
                 self.render_list(&sender, &query);
             }
             RunPopupInput::Launch(path) => {
-                if let Some(app) = self.apps.iter().find(|a| a.desktop_file_path == path) {
-                    let _ = launcher::launch(app);
+                if let Some(app) = self.apps.iter().find(|a| a.desktop_file_path == path)
+                    && let Err(e) = launcher::launch(app)
+                {
+                    tracing::error!("failed to launch {}: {e}", app.name);
                 }
-                let _ = sender.output(RunPopupOutput::Dismissed);
+                self.route.dismiss_popup();
             }
         }
     }

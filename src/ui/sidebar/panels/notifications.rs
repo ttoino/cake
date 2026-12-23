@@ -11,22 +11,17 @@ use relm4::factory::{DynamicIndex, FactoryComponent, FactorySender, FactoryVecDe
 use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
 use crate::services::notify::Notification;
+use crate::services::popup::RouteHandle;
+use crate::state::{self, NotificationState};
 
 /// Messages the notifications panel accepts.
 #[derive(Debug)]
 pub enum NotificationsPanelInput {
     /// Replace the displayed history and DND state.
-    Update(Vec<Notification>, bool),
+    Update(NotificationState),
     /// A row requested to close a notification.
     CloseRow(u32),
-}
-
-/// Messages the notifications panel emits.
-#[derive(Debug)]
-pub enum NotificationsPanelOutput {
-    Close(u32),
     Clear,
-    ToggleDnd,
 }
 
 /// Messages a notification row accepts.
@@ -118,15 +113,15 @@ impl FactoryComponent for NotificationRow {
 /// Notifications panel state.
 pub struct NotificationsPanel {
     notifications: FactoryVecDeque<NotificationRow>,
-    dnd: bool,
     dnd_switch: gtk::Switch,
+    dnd_handler: gtk::glib::SignalHandlerId,
 }
 
 #[relm4::component(pub)]
 impl SimpleComponent for NotificationsPanel {
-    type Init = ();
+    type Init = RouteHandle;
     type Input = NotificationsPanelInput;
-    type Output = NotificationsPanelOutput;
+    type Output = ();
 
     view! {
         root = gtk::Box {
@@ -142,10 +137,6 @@ impl SimpleComponent for NotificationsPanel {
                 #[local_ref]
                 dnd_switch -> gtk::Switch {
                     set_valign: gtk::Align::Center,
-                    connect_state_set[sender] => move |_, _| {
-                        let _ = sender.output(NotificationsPanelOutput::ToggleDnd);
-                        gtk::glib::Propagation::Proceed
-                    }
                 },
 
                 gtk::Label {
@@ -157,7 +148,7 @@ impl SimpleComponent for NotificationsPanel {
                 gtk::Button {
                     set_label: "Clear all",
                     connect_clicked[sender] => move |_| {
-                        let _ = sender.output(NotificationsPanelOutput::Clear);
+                        sender.input(NotificationsPanelInput::Clear);
                     }
                 },
             },
@@ -176,37 +167,48 @@ impl SimpleComponent for NotificationsPanel {
     }
 
     fn init(
-        _: Self::Init,
+        route: Self::Init,
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
+        state::NOTIFICATIONS.subscribe_optional(sender.input_sender(), |state| {
+            Some(NotificationsPanelInput::Update(state.clone()))
+        });
+        let initial = state::NOTIFICATIONS.read().clone();
+
         let notifications = FactoryVecDeque::builder()
             .launch(gtk::ListBox::default())
             .forward(sender.input_sender(), |output| match output {
                 NotificationRowOutput::Close(id) => NotificationsPanelInput::CloseRow(id),
             });
         let dnd_switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
-        let model = NotificationsPanel {
+        dnd_switch.set_active(initial.dnd);
+        let toggle_route = route;
+        let dnd_handler = dnd_switch.connect_state_set(move |_, _| {
+            toggle_route.toggle_dnd();
+            gtk::glib::Propagation::Proceed
+        });
+        let mut model = NotificationsPanel {
             notifications,
-            dnd: false,
             dnd_switch: dnd_switch.clone(),
+            dnd_handler,
         };
+        sync_notifications(&mut model.notifications, initial.history);
         let list = model.notifications.widget().clone();
         let widgets = view_output!();
-        model.dnd_switch.set_active(model.dnd);
         ComponentParts { model, widgets }
     }
 
-    fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
+    fn update(&mut self, msg: Self::Input, _sender: ComponentSender<Self>) {
         match msg {
-            NotificationsPanelInput::Update(notifications, dnd) => {
-                self.dnd = dnd;
-                self.dnd_switch.set_active(dnd);
-                sync_notifications(&mut self.notifications, notifications);
+            NotificationsPanelInput::Update(state) => {
+                self.dnd_switch.block_signal(&self.dnd_handler);
+                self.dnd_switch.set_active(state.dnd);
+                self.dnd_switch.unblock_signal(&self.dnd_handler);
+                sync_notifications(&mut self.notifications, state.history);
             }
-            NotificationsPanelInput::CloseRow(id) => {
-                let _ = sender.output(NotificationsPanelOutput::Close(id));
-            }
+            NotificationsPanelInput::CloseRow(id) => state::dismiss_notification(id),
+            NotificationsPanelInput::Clear => state::clear_notifications(),
         }
     }
 }
