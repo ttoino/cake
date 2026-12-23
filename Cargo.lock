@@ -204,6 +204,7 @@ dependencies = [
  "futures",
  "gtk4",
  "gtk4-layer-shell",
+ "pango",
  "relm4",
  "rustix",
  "serde",

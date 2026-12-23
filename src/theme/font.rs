@@ -1,64 +1,97 @@
-//! Register the bundled Material Symbols Rounded and Meterial Symbols TTFs
-//! with fontconfig so the `"Material Symbols Rounded"` and `"Meterial Symbols"`
-//! families resolve even on hosts that don't install the fonts system-wide.
+//! Load the bundled Material Symbols Rounded and Meterial Symbols TTFs into
+//! Pango's default font map.
 //!
-//! Strategy: write the bundled bytes to the per-user font directory
-//! (`~/.local/share/fonts/`), which fontconfig scans automatically. This
-//! installs the fonts for the current user without requiring a system-wide
-//! install; GTK/Pango pick them up via fontconfig.
+//! The fonts are embedded in the binary and backed by anonymous `memfd`
+//! objects exposed through `/proc/self/fd`. Nothing is written to the user's
+//! home directory or fontconfig caches, and the fonts are available on the
+//! very first frame.
 
-use std::io::Write;
+use std::fs::File;
+use std::io::{Seek, SeekFrom, Write};
+use std::os::fd::AsRawFd;
+use std::sync::OnceLock;
 
-/// Bundle definition.
+use anyhow::{Context as _, Result, anyhow};
+use gtk::pango::prelude::FontMapExt as _;
+use gtk::prelude::WidgetExt as _;
+use rustix::fs::{MemfdFlags, memfd_create};
+
 struct FontAsset {
     name: &'static str,
     bytes: &'static [u8],
 }
 
-/// Install all bundled fonts into `~/.local/share/fonts/` and return the
-/// directory path.
-pub fn install_to_user_fonts() -> std::path::PathBuf {
-    let assets = [
-        FontAsset {
-            name: "MaterialSymbolsRounded.ttf",
-            bytes: include_bytes!("../assets/MaterialSymbolsRounded.ttf"),
-        },
-        FontAsset {
-            name: "MeterialSymbols.ttf",
-            bytes: include_bytes!("../assets/MeterialSymbols.ttf"),
-        },
-    ];
+const FONTS: &[FontAsset] = &[
+    FontAsset {
+        name: "MaterialSymbolsRounded.ttf",
+        bytes: include_bytes!("../assets/MaterialSymbolsRounded.ttf"),
+    },
+    FontAsset {
+        name: "MeterialSymbols.ttf",
+        bytes: include_bytes!("../assets/MeterialSymbols.ttf"),
+    },
+];
 
-    let dir =
-        dirs_compat::user_font_dir().unwrap_or_else(|| gtk::glib::user_data_dir().join("fonts"));
-    let _ = std::fs::create_dir_all(&dir);
+/// Keep the backing memfd files alive for as long as Pango may load them.
+static FONT_FILES: OnceLock<Vec<File>> = OnceLock::new();
 
-    for asset in assets {
-        let path = dir.join(asset.name);
-        let needs_write = match std::fs::metadata(&path) {
-            Ok(m) => m.len() as usize != asset.bytes.len(),
-            Err(_) => true,
-        };
-        if needs_write && let Ok(mut f) = std::fs::File::create(&path) {
-            let _ = f.write_all(asset.bytes);
-        }
+/// Register the embedded fonts on GTK's default Pango font map.
+pub fn register_fonts() -> Result<()> {
+    if FONT_FILES.get().is_some() {
+        return Ok(());
     }
 
-    dir
+    let files = prepare_font_files()?;
+    let probe = gtk::Label::new(None);
+    let context = probe.pango_context();
+    let font_map = context
+        .font_map()
+        .ok_or_else(|| anyhow!("Pango has no default font map"))?;
+
+    for (asset, file) in FONTS.iter().zip(&files) {
+        let path = format!("/proc/self/fd/{}", file.as_raw_fd());
+        font_map
+            .add_font_file(&path)
+            .with_context(|| format!("register {} with Pango", asset.name))?;
+    }
+    font_map.changed();
+
+    // A concurrent caller may have registered first; either way the font map
+    // now has the fonts. Keep whichever backing files won the race alive.
+    let _ = FONT_FILES.set(files);
+    Ok(())
 }
 
-/// Minimal shim around the `dirs` crate so we don't have to add a new dep.
-mod dirs_compat {
-    use std::path::PathBuf;
+/// Write the embedded fonts into anonymous memfds and rewind them.
+fn prepare_font_files() -> Result<Vec<File>> {
+    let mut files = Vec::with_capacity(FONTS.len());
+    for asset in FONTS {
+        let fd = memfd_create(asset.name, MemfdFlags::CLOEXEC)
+            .with_context(|| format!("create memfd for {}", asset.name))?;
+        let mut file = File::from(fd);
+        file.write_all(asset.bytes)
+            .with_context(|| format!("write {}", asset.name))?;
+        file.flush()
+            .with_context(|| format!("flush {}", asset.name))?;
+        file.seek(SeekFrom::Start(0))
+            .with_context(|| format!("rewind {}", asset.name))?;
+        files.push(file);
+    }
+    Ok(files)
+}
 
-    pub fn user_font_dir() -> Option<PathBuf> {
-        // $XDG_DATA_HOME/fonts, falling back to $HOME/.local/share/fonts.
-        if let Ok(p) = std::env::var("XDG_DATA_HOME") {
-            return Some(PathBuf::from(p).join("fonts"));
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prepares_embedded_fonts_in_memfds() {
+        let files = prepare_font_files().expect("prepare embedded fonts");
+        assert_eq!(files.len(), FONTS.len());
+        for (asset, file) in FONTS.iter().zip(&files) {
+            let metadata = file.metadata().expect("memfd metadata");
+            assert_eq!(metadata.len(), asset.bytes.len() as u64);
+            assert!(std::path::Path::new(&format!("/proc/self/fd/{}", file.as_raw_fd())).exists());
         }
-        if let Ok(home) = std::env::var("HOME") {
-            return Some(PathBuf::from(home).join(".local/share/fonts"));
-        }
-        None
     }
 }

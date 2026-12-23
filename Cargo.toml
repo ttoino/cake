@@ -36,6 +36,7 @@ catppuccin = "2.8"
 
 # GUI (gtk4 + relm4 + layer-shell)
 gtk = { package = "gtk4", version = "0.10", features = ["v4_20"] }
+pango = { version = "0.21", features = ["v1_56"] }
 gtk4-layer-shell = "0.7"
 relm4 = "=0.10.0"
 toml = "1.1.4"

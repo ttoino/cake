@@ -1,7 +1,7 @@
 //! Material 3 theming for the cake bar, derived from the Catppuccin Mocha
 //! palette. The [`apply`] entrypoint registers a GTK CSS provider that
-//! defines every M3 color role as `@define-color` and bundles the Material
-//! Symbols Rounded TTF via an `@font-face` rule.
+//! defines every M3 color role as `@define-color` and loads the embedded
+//! Material Symbols fonts into Pango in-process.
 
 pub mod catppuccin;
 pub mod css;
@@ -16,13 +16,13 @@ pub use tokens::{Argb, Scheme};
 use gtk::gdk;
 
 /// Build the singleton M3 (Mocha) scheme and apply it as a CSS provider on
-/// the default display. Also installs the bundled Material Symbols Rounded
-/// TTF into the user's fontconfig-picked font directory so Pango can find it.
-/// Call once at startup, after GTK has been initialized.
+/// the default display. Also loads the bundled Material Symbols TTFs into
+/// Pango's default font map without writing any files. Call once at startup,
+/// after GTK has been initialized.
 pub fn apply() {
-    // Install the bundled Material Symbols Rounded TTF where fontconfig can
-    // find it (~/.local/share/fonts/).
-    font::install_to_user_fonts();
+    if let Err(e) = font::register_fonts() {
+        tracing::warn!("failed to load embedded icon fonts: {e:#}");
+    }
 
     let scheme = mocha_scheme();
     let css = css::generate(&scheme);
