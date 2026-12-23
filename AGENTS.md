@@ -55,7 +55,8 @@ GitHub Actions runs independent jobs on PRs/pushes to `rust`:
 - `src/main.rs`: binary entry point
 - `src/lib.rs`: library entry point
 - `src/state.rs`: shared UI state, notification helpers, and `StateHub` worker
-- `flake.nix`: Nix development shell
+- `src/theme/font.rs`: loads embedded icon fonts in-process via memfd/Pango without writing user files
+- `flake.nix`: Nix package/dev shell (patches `gtk4-layer-shell` monitor remapping)
 - `PLAN.md`: migration status and history
 
 ## Architecture

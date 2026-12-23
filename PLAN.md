@@ -61,6 +61,13 @@ caches remain.
   scrim, and popups to shared-state subscriptions and injected handles; removed
   App-forwarded service state and legacy outputs. Verified in a private
   headless desktop including monitor hotplug via output off/on.
+- UI consistency and hotplug fixes: load embedded icon fonts via in-process
+  memfd/Pango (no user-home writes); add M3 switch/scale/scrollbar styles and
+  `BoundSwitch`/`BoundScale` helpers; give `Sidebar` one shared vertical scroll
+  container; add `ListSection` with built-in empty states and shared device-row
+  layout; keep popups and sidebars mutually exclusive; patch
+  `gtk4-layer-shell` to skip hidden surfaces on monitor remaps so hotplug logs
+  no GTK criticals.
 
 ## Current plan
 

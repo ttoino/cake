@@ -79,6 +79,8 @@ fn init(init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> Co
 - `sync_monitors` is idempotent: read current monitors filtered by `is_valid()`;
   keep matching bars; for removed monitors call `controller.widget().close()`
   before dropping the controller; launch a `Bar` for each new monitor.
+- Hidden layer-shell surfaces are not remapped by `gtk4-layer-shell` on monitor
+  changes; `flake.nix` carries the patch that skips invisible windows.
 - `BarsInit { handle, route, hypr }` carries the dependencies each `Bar` needs.
   `BarsInput::Notify` broadcasts a toast to all bars. There is no state cache
   or seeding: each `Bar` subscribes to `SharedState` and reads its initial
@@ -100,10 +102,12 @@ fn init(init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> Co
 
 ## Sidebar, panels, popups, route
 
-- `Sidebar` controls only stack visibility:
-  `Input = Show(SidebarRoute) | Hide`, `Output = ()`. `SidebarInit` carries the
-  handles and `RouteHandle` panels need; `Sidebar` constructs the panels with
-  their injected dependencies and does not forward state or panel actions.
+- `Sidebar` controls stack visibility and owns the single vertical
+  `ScrolledWindow` for every route; panels must not add their own scroll
+  containers. `Input = Show(SidebarRoute) | Hide`, `Output = ()`.
+  `SidebarInit` carries the handles and `RouteHandle` panels need; `Sidebar`
+  constructs the panels with their injected dependencies and does not forward
+  state or panel actions.
 - Panels subscribe to their state and call injected handles directly:
   `AudioPanel(AudioHandle)`, `MediaPanel(MprisHandle)`,
   `BrightnessPanel(BrightnessHandle)`, `BluetoothPanel(BluetoothHandle)`,
@@ -121,9 +125,26 @@ fn init(init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> Co
   password) keep an `Output`; `App` owns the pending responders and cancels
   them on route changes. Popups that only dismiss or trigger actions use
   injected `RouteHandle` / service handles and `Output = ()`.
-- Only `RouteHandle` mutates navigation. `App` watches it and drives window
-  visibility and the scrim. Components never derive their own visibility from
-  the route; they receive `Show`/`Hide` inputs.
+- Only `RouteHandle` mutates navigation. It keeps one overlay active at a time:
+  opening a popup clears the sidebar and opening a sidebar clears the popup.
+  `App` watches it and drives window visibility and the scrim. Components never
+  derive their own visibility from the route; they receive `Show`/`Hide` inputs.
+
+## Shared widget helpers
+
+- `ListSection` (`src/ui/widgets/list_section.rs`) wraps a `GtkListBox` with an
+  optional standard `.section-header` and a built-in `.empty-state` label. Use
+  `list()` as the factory parent or manual row container, and call
+  `set_empty()` after syncing rows. Standalone empty states use
+  `empty_state_label()` and the same CSS class.
+- `BoundSwitch` and `BoundScale` (`src/ui/widgets/controls.rs`) own their
+  `gtk::Switch`/`gtk::Scale` and signal-handler IDs. Create them with an
+  initial value and a user-change callback; update them from shared state via
+  `set_active()`/`set_value()`, which block the handler. Do not store raw
+  control handler IDs in panels.
+- `device_row()` (`src/ui/widgets/device_row.rs`) builds the shared icon +
+  name + status row layout used by Bluetooth and Network lists; callers append
+  trailing controls or gesture controllers.
 
 ## Footguns checklist
 
