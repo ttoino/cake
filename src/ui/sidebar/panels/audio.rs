@@ -12,6 +12,7 @@ use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 use crate::services::audio::{AudioDevice, AudioHandle, AudioState};
 use crate::state;
 use crate::theme::icons;
+use crate::ui::widgets::list_section::ListSection;
 
 /// Messages the audio panel accepts.
 #[derive(Debug)]
@@ -164,7 +165,9 @@ impl FactoryComponent for DeviceRow {
 pub struct AudioPanel {
     audio: AudioHandle,
     sinks: FactoryVecDeque<DeviceRow>,
+    sinks_section: ListSection,
     sources: FactoryVecDeque<DeviceRow>,
+    sources_section: ListSection,
 }
 
 #[relm4::component(pub)]
@@ -179,31 +182,11 @@ impl SimpleComponent for AudioPanel {
             set_spacing: 16,
             set_css_classes: &["audio-panel"],
 
-            gtk::Label {
-                set_css_classes: &["section-header"],
-                set_halign: gtk::Align::Start,
-                set_label: "Output",
-            },
+            #[local_ref]
+            sinks_section_view -> gtk::Box {},
 
             #[local_ref]
-            sinks_list -> gtk::ListBox {
-                set_selection_mode: gtk::SelectionMode::None,
-                set_css_classes: &["device-list"],
-                set_vexpand: false,
-            },
-
-            gtk::Label {
-                set_css_classes: &["section-header"],
-                set_halign: gtk::Align::Start,
-                set_label: "Input",
-            },
-
-            #[local_ref]
-            sources_list -> gtk::ListBox {
-                set_selection_mode: gtk::SelectionMode::None,
-                set_css_classes: &["device-list"],
-                set_vexpand: false,
-            },
+            sources_section_view -> gtk::Box {},
         }
     }
 
@@ -217,8 +200,9 @@ impl SimpleComponent for AudioPanel {
         });
         let initial = state::AUDIO.read().clone();
 
+        let sinks_section = ListSection::new(Some("Output"), "No output devices", &["device-list"]);
         let sinks = FactoryVecDeque::builder()
-            .launch(gtk::ListBox::default())
+            .launch(sinks_section.list())
             .forward(sender.input_sender(), |output| {
                 AudioPanelInput::DeviceAction {
                     is_sink: true,
@@ -226,8 +210,9 @@ impl SimpleComponent for AudioPanel {
                 }
             });
 
+        let sources_section = ListSection::new(Some("Input"), "No input devices", &["device-list"]);
         let sources = FactoryVecDeque::builder()
-            .launch(gtk::ListBox::default())
+            .launch(sources_section.list())
             .forward(sender.input_sender(), |output| {
                 AudioPanelInput::DeviceAction {
                     is_sink: false,
@@ -235,15 +220,21 @@ impl SimpleComponent for AudioPanel {
                 }
             });
 
+        let sinks_empty = initial.sinks.is_empty();
+        let sources_empty = initial.sources.is_empty();
         let mut model = AudioPanel {
             audio,
             sinks,
+            sinks_section,
             sources,
+            sources_section,
         };
         sync_devices(&mut model.sinks, true, initial.sinks);
         sync_devices(&mut model.sources, false, initial.sources);
-        let sinks_list = model.sinks.widget().clone();
-        let sources_list = model.sources.widget().clone();
+        model.sinks_section.set_empty(sinks_empty);
+        model.sources_section.set_empty(sources_empty);
+        let sinks_section_view = model.sinks_section.widget().clone();
+        let sources_section_view = model.sources_section.widget().clone();
         let widgets = view_output!();
         ComponentParts { model, widgets }
     }
@@ -256,8 +247,12 @@ impl SimpleComponent for AudioPanel {
                     sources = state.sources.len(),
                     "AudioPanel update"
                 );
+                let sinks_empty = state.sinks.is_empty();
+                let sources_empty = state.sources.is_empty();
                 sync_devices(&mut self.sinks, true, state.sinks);
                 sync_devices(&mut self.sources, false, state.sources);
+                self.sinks_section.set_empty(sinks_empty);
+                self.sources_section.set_empty(sources_empty);
             }
             AudioPanelInput::DeviceAction { is_sink, output } => match (is_sink, output) {
                 (true, DeviceRowOutput::SetDefault(id)) => self.audio.set_default_sink(id),

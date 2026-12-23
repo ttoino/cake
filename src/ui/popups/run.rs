@@ -6,6 +6,7 @@ use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
 use crate::services::launcher;
 use crate::services::popup::RouteHandle;
+use crate::ui::widgets::list_section::ListSection;
 use crate::ui::windows;
 
 /// Messages the run popup accepts.
@@ -21,7 +22,7 @@ pub enum RunPopupInput {
 pub struct RunPopup {
     visible: bool,
     apps: Vec<launcher::AppEntry>,
-    list: gtk::Box,
+    list: ListSection,
     entry: gtk::Entry,
     route: RouteHandle,
 }
@@ -65,7 +66,7 @@ impl SimpleComponent for RunPopup {
                     set_max_content_height: 600,
 
                     #[local_ref]
-                    list_box -> gtk::Box,
+                    results_view -> gtk::Box,
                 },
             },
 
@@ -91,16 +92,13 @@ impl SimpleComponent for RunPopup {
 
         let apps = launcher::collect_apps();
 
-        let list_box = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .css_classes(["run-list"])
-            .build();
+        let list = ListSection::new(None, "No matching apps", &["run-list"]);
+        let results_view = list.widget().clone();
 
         let mut model = RunPopup {
             visible: false,
             apps,
-            list: list_box.clone(),
+            list,
             entry: gtk::Entry::new(),
             route,
         };
@@ -142,14 +140,26 @@ impl SimpleComponent for RunPopup {
 
 impl RunPopup {
     fn render_list(&self, sender: &ComponentSender<Self>, query: &str) {
-        // Clear existing children.
-        while let Some(child) = self.list.first_child() {
-            self.list.remove(&child);
+        let list = self.list.list();
+        while let Some(child) = list.first_child() {
+            list.remove(&child);
         }
 
         let results = launcher::search(&self.apps, query);
+        if results.is_empty() {
+            let text = if query.trim().is_empty() {
+                "No applications found".to_string()
+            } else {
+                format!("No apps match \"{query}\"")
+            };
+            self.list.set_empty_text(&text);
+            self.list.set_empty(true);
+            return;
+        }
+        self.list.set_empty(false);
+
         for app in results {
-            let row = gtk::Box::builder()
+            let content = gtk::Box::builder()
                 .orientation(gtk::Orientation::Horizontal)
                 .spacing(8)
                 .css_classes(["run-item"])
@@ -158,8 +168,8 @@ impl RunPopup {
                 .label(&app.name)
                 .halign(gtk::Align::Start)
                 .build();
-            row.append(&name);
-            row.set_can_focus(true);
+            content.append(&name);
+            content.set_can_focus(true);
 
             let path = app.desktop_file_path.clone();
             let s = sender.clone();
@@ -167,9 +177,13 @@ impl RunPopup {
             gesture.connect_released(move |_, _, _, _| {
                 s.input(RunPopupInput::Launch(path.clone()));
             });
-            row.add_controller(gesture);
+            content.add_controller(gesture);
 
-            self.list.append(&row);
+            let row = gtk::ListBoxRow::new();
+            row.set_activatable(false);
+            row.set_selectable(false);
+            row.set_child(Some(&content));
+            list.append(&row);
         }
     }
 }

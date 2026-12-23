@@ -13,6 +13,8 @@ use crate::services::network::{
 use crate::state;
 use crate::theme::icons;
 use crate::ui::widgets::controls::BoundSwitch;
+use crate::ui::widgets::device_row::device_row;
+use crate::ui::widgets::list_section::ListSection;
 
 /// Messages the network panel accepts.
 #[derive(Debug)]
@@ -26,9 +28,9 @@ pub struct NetworkPanel {
     network: NetworkHandle,
     state: NetworkState,
     wifi_switch: BoundSwitch,
-    wired_list: gtk::ListBox,
-    wifi_list: gtk::ListBox,
-    vpn_list: gtk::ListBox,
+    wired_section: ListSection,
+    wifi_section: ListSection,
+    vpn_section: ListSection,
 }
 
 #[relm4::component(pub)]
@@ -44,11 +46,7 @@ impl SimpleComponent for NetworkPanel {
             set_css_classes: &["network-panel"],
 
             #[local_ref]
-            wired_list_ref -> gtk::ListBox {
-                set_selection_mode: gtk::SelectionMode::None,
-                set_css_classes: &["device-list"],
-                set_vexpand: false,
-            },
+            wired_section_view -> gtk::Box {},
 
             gtk::Box {
                 set_orientation: gtk::Orientation::Vertical,
@@ -84,19 +82,11 @@ impl SimpleComponent for NetworkPanel {
                 },
 
                 #[local_ref]
-                wifi_list_ref -> gtk::ListBox {
-                    set_selection_mode: gtk::SelectionMode::None,
-                    set_css_classes: &["device-list"],
-                    set_vexpand: false,
-                }
+                wifi_section_view -> gtk::Box {},
             },
 
             #[local_ref]
-            vpn_list_ref -> gtk::ListBox {
-                set_selection_mode: gtk::SelectionMode::None,
-                set_css_classes: &["device-list"],
-                set_vexpand: false,
-            },
+            vpn_section_view -> gtk::Box {},
         }
     }
 
@@ -115,32 +105,25 @@ impl SimpleComponent for NetworkPanel {
             switch_handle.set_wireless_enabled(active);
         });
 
-        let wired_list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .css_classes(["device-list"])
-            .build();
-        let wifi_list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .css_classes(["device-list"])
-            .build();
-        let vpn_list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .css_classes(["device-list"])
-            .build();
+        let wired_section =
+            ListSection::new(Some("Wired"), "No wired connections", &["device-list"]);
+        let wifi_section = ListSection::new(None, "No Wi-Fi networks", &["device-list"]);
+        let vpn_section =
+            ListSection::new(Some("VPN"), "No VPN profiles configured", &["device-list"]);
 
         let model = NetworkPanel {
             network,
             state: initial,
             wifi_switch,
-            wired_list,
-            wifi_list,
-            vpn_list,
+            wired_section,
+            wifi_section,
+            vpn_section,
         };
         model.apply_state();
-        let wired_list_ref = model.wired_list.clone();
+        let wired_section_view = model.wired_section.widget().clone();
         let wifi_switch_view = model.wifi_switch.widget().clone();
-        let wifi_list_ref = model.wifi_list.clone();
-        let vpn_list_ref = model.vpn_list.clone();
+        let wifi_section_view = model.wifi_section.widget().clone();
+        let vpn_section_view = model.vpn_section.widget().clone();
         let widgets = view_output!();
         ComponentParts { model, widgets }
     }
@@ -164,54 +147,22 @@ impl NetworkPanel {
     fn apply_state(&self) {
         self.wifi_switch.set_active(self.state.wireless_enabled);
 
-        rebuild_wired_list(&self.wired_list, &self.state.wired, &self.network);
-        rebuild_wifi_list(&self.wifi_list, &self.state.wifi, &self.network);
-        rebuild_vpn_list(&self.vpn_list, &self.state.vpn, &self.network);
+        rebuild_wired_list(&self.wired_section.list(), &self.state.wired, &self.network);
+        self.wired_section.set_empty(self.state.wired.is_empty());
+
+        rebuild_wifi_list(&self.wifi_section.list(), &self.state.wifi, &self.network);
+        self.wifi_section.set_empty(self.state.wifi.is_empty());
+
+        rebuild_vpn_list(&self.vpn_section.list(), &self.state.vpn, &self.network);
+        self.vpn_section.set_empty(self.state.vpn.is_empty());
     }
 }
 
 fn rebuild_wired_list(list: &gtk::ListBox, items: &[WiredConnection], network: &NetworkHandle) {
-    while let Some(child) = list.first_child() {
-        list.remove(&child);
-    }
-
-    if items.is_empty() {
-        return;
-    }
-
-    let header = gtk::Label::builder()
-        .css_classes(["section-header"])
-        .halign(gtk::Align::Start)
-        .label("Wired")
-        .build();
-    list.append(&header);
+    clear_list(list);
 
     for item in items {
-        let row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .css_classes(["device-row"])
-            .margin_top(6)
-            .margin_bottom(6)
-            .margin_start(8)
-            .margin_end(8)
-            .build();
-
-        let icon = gtk::Label::builder()
-            .css_classes(["icon"])
-            .label(icons::WIRED)
-            .valign(gtk::Align::Center)
-            .build();
-        row.append(&icon);
-
-        let name = gtk::Label::builder()
-            .css_classes(["device-name"])
-            .label(&item.name)
-            .halign(gtk::Align::Start)
-            .hexpand(true)
-            .valign(gtk::Align::Center)
-            .build();
-        row.append(&name);
+        let row = device_row(icons::WIRED, &["icon"], &item.name, None);
 
         let path = item.path.clone();
         let device_path = item.device_path.clone();
@@ -226,61 +177,25 @@ fn rebuild_wired_list(list: &gtk::ListBox, items: &[WiredConnection], network: &
 }
 
 fn rebuild_wifi_list(list: &gtk::ListBox, items: &[WifiNetwork], network: &NetworkHandle) {
-    while let Some(child) = list.first_child() {
-        list.remove(&child);
-    }
-
-    if items.is_empty() {
-        return;
-    }
+    clear_list(list);
 
     for item in items {
-        let row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .css_classes(["device-row"])
-            .margin_top(6)
-            .margin_bottom(6)
-            .margin_start(8)
-            .margin_end(8)
-            .build();
-
-        let icon = gtk::Label::builder()
-            .css_classes(["meterial-icon", &icons::wifi_pgrs_class(item.strength)])
-            .label(icons::NETWORK_WIFI)
-            .valign(gtk::Align::Center)
-            .build();
-        row.append(&icon);
-
-        let text_box = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .hexpand(true)
-            .valign(gtk::Align::Center)
-            .build();
-
-        let name = gtk::Label::builder()
-            .css_classes(["device-name"])
-            .label(&item.ssid)
-            .halign(gtk::Align::Start)
-            .build();
-        text_box.append(&name);
-
-        let status = gtk::Label::builder()
-            .css_classes(["device-status", "dim-label"])
-            .label(if item.connected {
-                "Connected"
-            } else if item.known {
-                "Saved"
-            } else if item.secured {
-                "Secured"
-            } else {
-                "Open"
-            })
-            .halign(gtk::Align::Start)
-            .build();
-        text_box.append(&status);
-        row.append(&text_box);
+        let status = if item.connected {
+            "Connected"
+        } else if item.known {
+            "Saved"
+        } else if item.secured {
+            "Secured"
+        } else {
+            "Open"
+        };
+        let pgrs = icons::wifi_pgrs_class(item.strength);
+        let row = device_row(
+            icons::NETWORK_WIFI,
+            &["meterial-icon", &pgrs],
+            &item.ssid,
+            Some(status),
+        );
 
         let click = gtk::GestureClick::new();
         let ap_path = item.ap_path.clone();
@@ -309,70 +224,14 @@ fn rebuild_wifi_list(list: &gtk::ListBox, items: &[WifiNetwork], network: &Netwo
 }
 
 fn rebuild_vpn_list(list: &gtk::ListBox, items: &[VpnConnection], network: &NetworkHandle) {
-    while let Some(child) = list.first_child() {
-        list.remove(&child);
-    }
-
-    let header = gtk::Label::builder()
-        .css_classes(["section-header"])
-        .halign(gtk::Align::Start)
-        .label("VPN")
-        .build();
-    list.append(&header);
-
-    if items.is_empty() {
-        let empty = gtk::Label::builder()
-            .css_classes(["device-status", "dim-label"])
-            .halign(gtk::Align::Start)
-            .label("No VPN profiles configured")
-            .build();
-        list.append(&empty);
-        return;
-    }
+    clear_list(list);
 
     for item in items {
-        let row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .css_classes(["device-row"])
-            .margin_top(6)
-            .margin_bottom(6)
-            .margin_start(8)
-            .margin_end(8)
-            .build();
-
-        let icon = gtk::Label::builder()
-            .css_classes(["icon"])
-            .label(icons::VPN)
-            .valign(gtk::Align::Center)
-            .build();
-        row.append(&icon);
-
-        let text_box = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .hexpand(true)
-            .valign(gtk::Align::Center)
-            .build();
-
-        let name = gtk::Label::builder()
-            .css_classes(["device-name"])
-            .label(&item.name)
-            .halign(gtk::Align::Start)
-            .build();
-        text_box.append(&name);
-
         let kind_label = match item.kind {
             VpnKind::Wireguard => "WireGuard",
             VpnKind::Vpn => "VPN",
         };
-        let status = gtk::Label::builder()
-            .css_classes(["device-status", "dim-label"])
-            .label(kind_label)
-            .halign(gtk::Align::Start)
-            .build();
-        text_box.append(&status);
-        row.append(&text_box);
+        let row = device_row(icons::VPN, &["icon"], &item.name, Some(kind_label));
 
         let path = item.path.clone();
         let handle = network.clone();
@@ -382,5 +241,11 @@ fn rebuild_vpn_list(list: &gtk::ListBox, items: &[VpnConnection], network: &Netw
         row.append(switch.widget());
 
         list.append(&row);
+    }
+}
+
+fn clear_list(list: &gtk::ListBox) {
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
     }
 }

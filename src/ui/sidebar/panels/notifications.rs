@@ -14,6 +14,7 @@ use crate::services::notify::Notification;
 use crate::services::popup::RouteHandle;
 use crate::state::{self, NotificationState};
 use crate::ui::widgets::controls::BoundSwitch;
+use crate::ui::widgets::list_section::ListSection;
 
 /// Messages the notifications panel accepts.
 #[derive(Debug)]
@@ -114,6 +115,7 @@ impl FactoryComponent for NotificationRow {
 /// Notifications panel state.
 pub struct NotificationsPanel {
     notifications: FactoryVecDeque<NotificationRow>,
+    notifications_section: ListSection,
     dnd_switch: BoundSwitch,
 }
 
@@ -154,10 +156,7 @@ impl SimpleComponent for NotificationsPanel {
             },
 
             #[local_ref]
-            list -> gtk::ListBox {
-                set_selection_mode: gtk::SelectionMode::None,
-                set_css_classes: &["notification-list"],
-            }
+            notifications_section_view -> gtk::Box {},
         }
     }
 
@@ -171,20 +170,25 @@ impl SimpleComponent for NotificationsPanel {
         });
         let initial = state::NOTIFICATIONS.read().clone();
 
+        let notifications_section =
+            ListSection::new(None, "No notifications", &["notification-list"]);
         let notifications = FactoryVecDeque::builder()
-            .launch(gtk::ListBox::default())
+            .launch(notifications_section.list())
             .forward(sender.input_sender(), |output| match output {
                 NotificationRowOutput::Close(id) => NotificationsPanelInput::CloseRow(id),
             });
         let dnd_switch = BoundSwitch::new(initial.dnd, move |_| {
             route.toggle_dnd();
         });
+        let history_empty = initial.history.is_empty();
         let mut model = NotificationsPanel {
             notifications,
+            notifications_section,
             dnd_switch,
         };
         sync_notifications(&mut model.notifications, initial.history);
-        let list = model.notifications.widget().clone();
+        model.notifications_section.set_empty(history_empty);
+        let notifications_section_view = model.notifications_section.widget().clone();
         let dnd_switch_view = model.dnd_switch.widget().clone();
         let widgets = view_output!();
         ComponentParts { model, widgets }
@@ -194,7 +198,9 @@ impl SimpleComponent for NotificationsPanel {
         match msg {
             NotificationsPanelInput::Update(state) => {
                 self.dnd_switch.set_active(state.dnd);
+                let history_empty = state.history.is_empty();
                 sync_notifications(&mut self.notifications, state.history);
+                self.notifications_section.set_empty(history_empty);
             }
             NotificationsPanelInput::CloseRow(id) => state::dismiss_notification(id),
             NotificationsPanelInput::Clear => state::clear_notifications(),

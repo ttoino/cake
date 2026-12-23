@@ -7,6 +7,11 @@ window {
   font-size: 14px;
 }
 
+.empty-state {
+  color: @on_surface_variant;
+  padding: 8px 4px;
+}
+
 switch {
   min-width: 44px;
   min-height: 24px;

@@ -11,6 +11,7 @@ use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 
 use crate::services::calendar::{CalendarEvent, CalendarState};
 use crate::state;
+use crate::ui::widgets::list_section::ListSection;
 
 /// Messages the calendar panel accepts.
 #[derive(Debug)]
@@ -25,7 +26,7 @@ pub struct CalendarPanel {
     events: Vec<CalendarEvent>,
     selected: NaiveDate,
     calendar: gtk::Calendar,
-    event_list: gtk::ListBox,
+    event_list: ListSection,
 }
 
 #[relm4::component(pub)]
@@ -46,10 +47,7 @@ impl SimpleComponent for CalendarPanel {
             },
 
             #[local_ref]
-            event_list -> gtk::ListBox {
-                set_selection_mode: gtk::SelectionMode::None,
-                set_css_classes: &["event-list"],
-            }
+            event_list_view -> gtk::Box {},
         }
     }
 
@@ -63,17 +61,16 @@ impl SimpleComponent for CalendarPanel {
         });
         let initial = state::CALENDAR.read().clone();
 
-        let event_list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .build();
+        let event_list = ListSection::new(None, "No events", &["event-list"]);
 
         let selected = Local::now().date_naive();
         let mut model = CalendarPanel {
             events: initial.events,
             selected,
             calendar: gtk::Calendar::new(),
-            event_list: event_list.clone(),
+            event_list,
         };
+        let event_list_view = model.event_list.widget().clone();
         let widgets = view_output!();
         model.calendar = widgets.calendar_widget.clone();
 
@@ -123,7 +120,7 @@ fn calendar_date(cal: &gtk::Calendar) -> Option<NaiveDate> {
 
 fn refresh(model: &CalendarPanel) {
     let cal = &model.calendar;
-    let list = &model.event_list;
+    let list = model.event_list.list();
 
     cal.clear_marks();
     let displayed_year = cal.year();
@@ -155,23 +152,10 @@ fn refresh(model: &CalendarPanel) {
     });
 
     if selected.is_empty() {
-        let row = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(8)
-            .margin_top(8)
-            .margin_bottom(8)
-            .margin_start(8)
-            .margin_end(8)
-            .build();
-        let label = gtk::Label::builder()
-            .label("No events")
-            .css_classes(["event-empty"])
-            .halign(gtk::Align::Start)
-            .build();
-        row.append(&label);
-        list.append(&row);
+        model.event_list.set_empty(true);
         return;
     }
+    model.event_list.set_empty(false);
 
     for event in selected {
         let row = gtk::Box::builder()

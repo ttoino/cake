@@ -11,6 +11,8 @@ use crate::services::bluetooth::{BluetoothDevice, BluetoothHandle, BluetoothStat
 use crate::state;
 use crate::theme::icons;
 use crate::ui::widgets::controls::BoundSwitch;
+use crate::ui::widgets::device_row::device_row;
+use crate::ui::widgets::list_section::ListSection;
 
 /// Messages the Bluetooth panel accepts.
 #[derive(Debug)]
@@ -26,8 +28,8 @@ pub struct BluetoothPanel {
     state: BluetoothState,
     stack: gtk::Stack,
     power_switch: BoundSwitch,
-    paired_list: gtk::ListBox,
-    nearby_list: gtk::ListBox,
+    paired_section: ListSection,
+    nearby_section: ListSection,
     discovering_label: gtk::Label,
 }
 
@@ -88,11 +90,8 @@ impl SimpleComponent for BluetoothPanel {
         header.append(power_switch.widget());
         main_page.append(&header);
 
-        let paired_list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .css_classes(["device-list"])
-            .build();
-        main_page.append(&paired_list);
+        let paired_section = ListSection::new(None, "No paired devices", &["device-list"]);
+        main_page.append(paired_section.widget());
 
         let pair_button = gtk::Button::builder()
             .label("Pair new device")
@@ -139,11 +138,8 @@ impl SimpleComponent for BluetoothPanel {
             .build();
         discovery_page.append(&discovering_label);
 
-        let nearby_list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .css_classes(["device-list"])
-            .build();
-        discovery_page.append(&nearby_list);
+        let nearby_section = ListSection::new(None, "No nearby devices", &["device-list"]);
+        discovery_page.append(nearby_section.widget());
 
         stack.add_named(&main_page, Some("main"));
         stack.add_named(&discovery_page, Some("discovery"));
@@ -154,8 +150,8 @@ impl SimpleComponent for BluetoothPanel {
             state: initial,
             stack,
             power_switch,
-            paired_list,
-            nearby_list,
+            paired_section,
+            nearby_section,
             discovering_label,
         };
         model.apply_state();
@@ -204,25 +200,31 @@ impl BluetoothPanel {
     }
 
     fn rebuild_paired_list(&self) {
-        while let Some(child) = self.paired_list.first_child() {
-            self.paired_list.remove(&child);
+        let list = self.paired_section.list();
+        while let Some(child) = list.first_child() {
+            list.remove(&child);
         }
 
         for device in &self.state.paired_devices {
             let row = build_device_row(device, true, &self.bluetooth);
-            self.paired_list.append(&row);
+            list.append(&row);
         }
+        self.paired_section
+            .set_empty(self.state.paired_devices.is_empty());
     }
 
     fn rebuild_nearby_list(&self) {
-        while let Some(child) = self.nearby_list.first_child() {
-            self.nearby_list.remove(&child);
+        let list = self.nearby_section.list();
+        while let Some(child) = list.first_child() {
+            list.remove(&child);
         }
 
         for device in &self.state.nearby_devices {
             let row = build_device_row(device, false, &self.bluetooth);
-            self.nearby_list.append(&row);
+            list.append(&row);
         }
+        self.nearby_section
+            .set_empty(self.state.nearby_devices.is_empty());
     }
 }
 
@@ -231,52 +233,18 @@ fn build_device_row(
     is_paired: bool,
     bluetooth: &BluetoothHandle,
 ) -> gtk::Box {
-    let row = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(12)
-        .css_classes(["device-row"])
-        .margin_top(6)
-        .margin_bottom(6)
-        .margin_start(8)
-        .margin_end(8)
-        .build();
-
     let fallback = if device.connected {
         icons::BLUETOOTH_CONNECTED
     } else {
         icons::BLUETOOTH
     };
-    let icon = gtk::Label::builder()
-        .css_classes(["icon"])
-        .label(icons::device_icon_codepoint(
-            device.icon.as_deref(),
-            fallback,
-        ))
-        .valign(gtk::Align::Center)
-        .build();
-    row.append(&icon);
-
-    let text_box = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(2)
-        .hexpand(true)
-        .valign(gtk::Align::Center)
-        .build();
-
-    let name = gtk::Label::builder()
-        .css_classes(["device-name"])
-        .label(&device.name)
-        .halign(gtk::Align::Start)
-        .build();
-    text_box.append(&name);
-
-    let status = gtk::Label::builder()
-        .css_classes(["device-status", "dim-label"])
-        .label(status_text(device))
-        .halign(gtk::Align::Start)
-        .build();
-    text_box.append(&status);
-    row.append(&text_box);
+    let status = status_text(device);
+    let row = device_row(
+        icons::device_icon_codepoint(device.icon.as_deref(), fallback),
+        &["icon"],
+        &device.name,
+        Some(&status),
+    );
 
     // Left click toggles connection for paired devices or pairs new ones.
     let left_click = gtk::GestureClick::new();

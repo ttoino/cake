@@ -14,6 +14,7 @@ use crate::services::popup::{PopupName, RouteHandle};
 use crate::services::system::SystemState;
 use crate::state;
 use crate::theme::icons;
+use crate::ui::widgets::list_section::ListSection;
 
 /// Messages the system panel accepts.
 #[derive(Debug)]
@@ -181,6 +182,7 @@ impl FactoryComponent for SystemRow {
 pub struct SystemPanel {
     route: RouteHandle,
     rows: FactoryVecDeque<SystemRow>,
+    rows_section: ListSection,
 }
 
 #[relm4::component(pub)]
@@ -196,10 +198,7 @@ impl SimpleComponent for SystemPanel {
             set_css_classes: &["system-panel"],
 
             #[local_ref]
-            rows_list -> gtk::ListBox {
-                set_selection_mode: gtk::SelectionMode::None,
-                set_css_classes: &["system-rows"],
-            },
+            rows_section_view -> gtk::Box {},
 
             gtk::Box {
                 set_orientation: gtk::Orientation::Horizontal,
@@ -255,12 +254,20 @@ impl SimpleComponent for SystemPanel {
         });
         let initial = state::SYSTEM.read().clone();
 
+        let rows_section = ListSection::new(None, "No system data", &["system-rows"]);
         let rows = FactoryVecDeque::builder()
-            .launch(gtk::ListBox::default())
+            .launch(rows_section.list())
             .detach();
-        let mut model = SystemPanel { route, rows };
-        sync_rows(&mut model.rows, build_rows(&initial));
-        let rows_list = model.rows.widget().clone();
+        let mut model = SystemPanel {
+            route,
+            rows,
+            rows_section,
+        };
+        let initial_rows = build_rows(&initial);
+        let rows_empty = initial_rows.is_empty();
+        sync_rows(&mut model.rows, initial_rows);
+        model.rows_section.set_empty(rows_empty);
+        let rows_section_view = model.rows_section.widget().clone();
         let widgets = view_output!();
         ComponentParts { model, widgets }
     }
@@ -269,7 +276,9 @@ impl SimpleComponent for SystemPanel {
         match msg {
             SystemPanelInput::Update(state) => {
                 let rows = build_rows(&state);
+                let rows_empty = rows.is_empty();
                 sync_rows(&mut self.rows, rows);
+                self.rows_section.set_empty(rows_empty);
             }
         }
     }

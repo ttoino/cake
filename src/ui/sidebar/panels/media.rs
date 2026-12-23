@@ -298,6 +298,24 @@ impl MediaPanel {
         }
         self.player_dropdown.unblock_signal(&self.dropdown_handler);
 
+        let has_players = !self.state.players.is_empty();
+        self.player_dropdown.set_visible(has_players);
+        self.picture.set_visible(has_players);
+        self.play_button.set_visible(has_players);
+        self.prev_button.set_visible(has_players);
+        self.next_button.set_visible(has_players);
+
+        if !has_players {
+            self.title_label.set_css_classes(&["empty-state"]);
+            self.title_label.set_text("No media players");
+            self.artist_label.set_visible(false);
+            self.position_scale.widget().set_visible(false);
+            self.current_time_label.set_visible(false);
+            self.total_time_label.set_visible(false);
+            return;
+        }
+        self.title_label.set_css_classes(&["media-title"]);
+
         // Album art
         if let Some(track) = player.and_then(|p| p.track.as_ref()) {
             if let Some(url) = &track.art_url {
