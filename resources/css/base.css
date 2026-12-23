@@ -111,6 +111,28 @@ scale > trough > slider {
   font-size: 18px;
 }
 
+scrollbar {
+  background-color: transparent;
+}
+
+scrollbar.vertical {
+  border: none;
+  margin: 0;
+}
+
+scrollbar > range > trough > slider {
+  min-width: 6px;
+  min-height: 32px;
+  margin: 2px;
+  border-radius: var(--shape-full);
+  background-color: alpha(@on_surface_variant, 0.4);
+  transition: background-color 150ms ease;
+}
+
+scrollbar > range > trough > slider:hover {
+  background-color: alpha(@on_surface_variant, 0.65);
+}
+
 .pgrs-0 { font-variation-settings: 'PGRS' 0; }
 .pgrs-1 { font-variation-settings: 'PGRS' 1; }
 .pgrs-2 { font-variation-settings: 'PGRS' 2; }

@@ -45,15 +45,10 @@ impl SimpleComponent for CalendarPanel {
                 set_vexpand: false,
             },
 
-            gtk::ScrolledWindow {
-                set_vexpand: true,
-                set_hscrollbar_policy: gtk::PolicyType::Never,
-
-                #[local_ref]
-                event_list -> gtk::ListBox {
-                    set_selection_mode: gtk::SelectionMode::None,
-                    set_css_classes: &["event-list"],
-                }
+            #[local_ref]
+            event_list -> gtk::ListBox {
+                set_selection_mode: gtk::SelectionMode::None,
+                set_css_classes: &["event-list"],
             }
         }
     }

@@ -147,8 +147,12 @@ impl FactoryComponent for SystemRow {
                 gtk::Label {
                     set_css_classes: &["system-row-title"],
                     set_halign: gtk::Align::Start,
+                    set_hexpand: true,
+                    set_ellipsize: gtk::pango::EllipsizeMode::End,
                     #[watch]
                     set_label: self.data.title(),
+                    #[watch]
+                    set_tooltip_text: Some(self.data.title()),
                 },
 
                 gtk::ProgressBar {

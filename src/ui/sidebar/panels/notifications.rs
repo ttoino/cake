@@ -153,15 +153,10 @@ impl SimpleComponent for NotificationsPanel {
                 },
             },
 
-            gtk::ScrolledWindow {
-                set_vexpand: true,
-                set_hscrollbar_policy: gtk::PolicyType::Never,
-
-                #[local_ref]
-                list -> gtk::ListBox {
-                    set_selection_mode: gtk::SelectionMode::None,
-                    set_css_classes: &["notification-list"],
-                }
+            #[local_ref]
+            list -> gtk::ListBox {
+                set_selection_mode: gtk::SelectionMode::None,
+                set_css_classes: &["notification-list"],
             }
         }
     }

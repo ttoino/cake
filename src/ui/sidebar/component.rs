@@ -82,9 +82,17 @@ impl SimpleComponent for Sidebar {
                     set_label: model.route.as_ref().map(|r| r.name()).unwrap_or(""),
                 },
 
-                #[local_ref]
-                stack -> gtk::Stack {
+                gtk::ScrolledWindow {
                     set_vexpand: true,
+                    set_hscrollbar_policy: gtk::PolicyType::Never,
+                    set_vscrollbar_policy: gtk::PolicyType::Automatic,
+                    set_propagate_natural_width: false,
+                    set_overlay_scrolling: false,
+
+                    #[local_ref]
+                    stack -> gtk::Stack {
+                        set_vexpand: true,
+                    }
                 }
             }
         }
