@@ -10,6 +10,7 @@ use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 use crate::services::bluetooth::{BluetoothDevice, BluetoothHandle, BluetoothState};
 use crate::state;
 use crate::theme::icons;
+use crate::ui::widgets::controls::BoundSwitch;
 
 /// Messages the Bluetooth panel accepts.
 #[derive(Debug)]
@@ -24,8 +25,7 @@ pub struct BluetoothPanel {
     bluetooth: BluetoothHandle,
     state: BluetoothState,
     stack: gtk::Stack,
-    power_switch: gtk::Switch,
-    power_handler: gtk::glib::SignalHandlerId,
+    power_switch: BoundSwitch,
     paired_list: gtk::ListBox,
     nearby_list: gtk::ListBox,
     discovering_label: gtk::Label,
@@ -81,16 +81,11 @@ impl SimpleComponent for BluetoothPanel {
             .build();
         header.append(&title);
 
-        let power_switch = gtk::Switch::builder()
-            .active(false)
-            .valign(gtk::Align::Center)
-            .build();
         let power_handle = bluetooth.clone();
-        let power_handler = power_switch.connect_state_set(move |_, active| {
+        let power_switch = BoundSwitch::new(initial.enabled, move |active| {
             power_handle.set_enabled(active);
-            gtk::glib::Propagation::Proceed
         });
-        header.append(&power_switch);
+        header.append(power_switch.widget());
         main_page.append(&header);
 
         let paired_list = gtk::ListBox::builder()
@@ -159,7 +154,6 @@ impl SimpleComponent for BluetoothPanel {
             state: initial,
             stack,
             power_switch,
-            power_handler,
             paired_list,
             nearby_list,
             discovering_label,
@@ -196,9 +190,7 @@ impl BluetoothPanel {
             self.state.paired_devices.len(),
             self.state.nearby_devices.len()
         );
-        self.power_switch.block_signal(&self.power_handler);
         self.power_switch.set_active(self.state.enabled);
-        self.power_switch.unblock_signal(&self.power_handler);
 
         self.rebuild_paired_list();
         self.rebuild_nearby_list();

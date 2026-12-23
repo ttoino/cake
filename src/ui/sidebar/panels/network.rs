@@ -12,6 +12,7 @@ use crate::services::network::{
 };
 use crate::state;
 use crate::theme::icons;
+use crate::ui::widgets::controls::BoundSwitch;
 
 /// Messages the network panel accepts.
 #[derive(Debug)]
@@ -24,8 +25,7 @@ pub enum NetworkPanelInput {
 pub struct NetworkPanel {
     network: NetworkHandle,
     state: NetworkState,
-    wifi_switch: gtk::Switch,
-    wifi_handler: gtk::glib::SignalHandlerId,
+    wifi_switch: BoundSwitch,
     wired_list: gtk::ListBox,
     wifi_list: gtk::ListBox,
     vpn_list: gtk::ListBox,
@@ -66,7 +66,7 @@ impl SimpleComponent for NetworkPanel {
                     },
 
                     #[local_ref]
-                    wifi_switch_ref -> gtk::Switch {
+                    wifi_switch_view -> gtk::Switch {
                         set_valign: gtk::Align::Center,
                     }
                 },
@@ -110,11 +110,9 @@ impl SimpleComponent for NetworkPanel {
         });
         let initial = state::NETWORK.read().clone();
 
-        let wifi_switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
         let switch_handle = network.clone();
-        let wifi_handler = wifi_switch.connect_state_set(move |_, active| {
+        let wifi_switch = BoundSwitch::new(initial.wireless_enabled, move |active| {
             switch_handle.set_wireless_enabled(active);
-            gtk::glib::Propagation::Proceed
         });
 
         let wired_list = gtk::ListBox::builder()
@@ -134,14 +132,13 @@ impl SimpleComponent for NetworkPanel {
             network,
             state: initial,
             wifi_switch,
-            wifi_handler,
             wired_list,
             wifi_list,
             vpn_list,
         };
         model.apply_state();
         let wired_list_ref = model.wired_list.clone();
-        let wifi_switch_ref = model.wifi_switch.clone();
+        let wifi_switch_view = model.wifi_switch.widget().clone();
         let wifi_list_ref = model.wifi_list.clone();
         let vpn_list_ref = model.vpn_list.clone();
         let widgets = view_output!();
@@ -165,9 +162,7 @@ impl SimpleComponent for NetworkPanel {
 
 impl NetworkPanel {
     fn apply_state(&self) {
-        self.wifi_switch.block_signal(&self.wifi_handler);
         self.wifi_switch.set_active(self.state.wireless_enabled);
-        self.wifi_switch.unblock_signal(&self.wifi_handler);
 
         rebuild_wired_list(&self.wired_list, &self.state.wired, &self.network);
         rebuild_wifi_list(&self.wifi_list, &self.state.wifi, &self.network);
@@ -218,18 +213,13 @@ fn rebuild_wired_list(list: &gtk::ListBox, items: &[WiredConnection], network: &
             .build();
         row.append(&name);
 
-        let switch = gtk::Switch::builder()
-            .active(item.connected)
-            .valign(gtk::Align::Center)
-            .build();
         let path = item.path.clone();
         let device_path = item.device_path.clone();
         let handle = network.clone();
-        switch.connect_state_set(move |_, _active| {
+        let switch = BoundSwitch::new(item.connected, move |_| {
             handle.toggle_wired(path.clone(), device_path.clone());
-            gtk::glib::Propagation::Proceed
         });
-        row.append(&switch);
+        row.append(switch.widget());
 
         list.append(&row);
     }
@@ -384,17 +374,12 @@ fn rebuild_vpn_list(list: &gtk::ListBox, items: &[VpnConnection], network: &Netw
         text_box.append(&status);
         row.append(&text_box);
 
-        let switch = gtk::Switch::builder()
-            .active(item.connected)
-            .valign(gtk::Align::Center)
-            .build();
         let path = item.path.clone();
         let handle = network.clone();
-        switch.connect_state_set(move |_, _active| {
+        let switch = BoundSwitch::new(item.connected, move |_| {
             handle.toggle_vpn(path.clone());
-            gtk::glib::Propagation::Proceed
         });
-        row.append(&switch);
+        row.append(switch.widget());
 
         list.append(&row);
     }

@@ -7,6 +7,70 @@ window {
   font-size: 14px;
 }
 
+switch {
+  min-width: 44px;
+  min-height: 24px;
+  border: 1px solid @outline;
+  border-radius: var(--shape-full);
+  background-color: @surface_container_high;
+  color: @on_surface_variant;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+switch:hover {
+  border-color: @on_surface_variant;
+}
+
+switch:checked {
+  border-color: @primary;
+  background-color: @primary;
+  color: @on_primary;
+}
+
+switch:disabled {
+  opacity: 0.5;
+}
+
+switch > slider {
+  min-width: 18px;
+  min-height: 18px;
+  margin: 2px;
+  border-radius: var(--shape-full);
+  background-color: @on_surface_variant;
+  transition: background-color 150ms ease;
+}
+
+switch:checked > slider {
+  background-color: @on_primary;
+}
+
+switch:hover > slider {
+  background-color: @on_surface;
+}
+
+scale {
+  min-height: 28px;
+}
+
+scale > trough {
+  min-height: 6px;
+  border-radius: var(--shape-full);
+  background-color: @surface_container;
+}
+
+scale > trough > highlight {
+  border-radius: var(--shape-full);
+  background-color: @primary;
+}
+
+scale > trough > slider {
+  min-width: 16px;
+  min-height: 16px;
+  margin: -5px;
+  border-radius: var(--shape-full);
+  background-color: @on_primary;
+}
+
 .icon {
   font-family: "Material Symbols Rounded";
   font-size: 18px;

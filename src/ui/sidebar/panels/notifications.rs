@@ -13,6 +13,7 @@ use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 use crate::services::notify::Notification;
 use crate::services::popup::RouteHandle;
 use crate::state::{self, NotificationState};
+use crate::ui::widgets::controls::BoundSwitch;
 
 /// Messages the notifications panel accepts.
 #[derive(Debug)]
@@ -113,8 +114,7 @@ impl FactoryComponent for NotificationRow {
 /// Notifications panel state.
 pub struct NotificationsPanel {
     notifications: FactoryVecDeque<NotificationRow>,
-    dnd_switch: gtk::Switch,
-    dnd_handler: gtk::glib::SignalHandlerId,
+    dnd_switch: BoundSwitch,
 }
 
 #[relm4::component(pub)]
@@ -135,7 +135,7 @@ impl SimpleComponent for NotificationsPanel {
                 set_css_classes: &["notifications-header"],
 
                 #[local_ref]
-                dnd_switch -> gtk::Switch {
+                dnd_switch_view -> gtk::Switch {
                     set_valign: gtk::Align::Center,
                 },
 
@@ -181,20 +181,16 @@ impl SimpleComponent for NotificationsPanel {
             .forward(sender.input_sender(), |output| match output {
                 NotificationRowOutput::Close(id) => NotificationsPanelInput::CloseRow(id),
             });
-        let dnd_switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
-        dnd_switch.set_active(initial.dnd);
-        let toggle_route = route;
-        let dnd_handler = dnd_switch.connect_state_set(move |_, _| {
-            toggle_route.toggle_dnd();
-            gtk::glib::Propagation::Proceed
+        let dnd_switch = BoundSwitch::new(initial.dnd, move |_| {
+            route.toggle_dnd();
         });
         let mut model = NotificationsPanel {
             notifications,
-            dnd_switch: dnd_switch.clone(),
-            dnd_handler,
+            dnd_switch,
         };
         sync_notifications(&mut model.notifications, initial.history);
         let list = model.notifications.widget().clone();
+        let dnd_switch_view = model.dnd_switch.widget().clone();
         let widgets = view_output!();
         ComponentParts { model, widgets }
     }
@@ -202,9 +198,7 @@ impl SimpleComponent for NotificationsPanel {
     fn update(&mut self, msg: Self::Input, _sender: ComponentSender<Self>) {
         match msg {
             NotificationsPanelInput::Update(state) => {
-                self.dnd_switch.block_signal(&self.dnd_handler);
                 self.dnd_switch.set_active(state.dnd);
-                self.dnd_switch.unblock_signal(&self.dnd_handler);
                 sync_notifications(&mut self.notifications, state.history);
             }
             NotificationsPanelInput::CloseRow(id) => state::dismiss_notification(id),

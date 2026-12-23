@@ -8,6 +8,7 @@ use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 use crate::services::brightness::{BrightnessHandle, BrightnessState};
 use crate::state;
 use crate::theme::icons;
+use crate::ui::widgets::controls::BoundScale;
 
 /// Messages the brightness panel accepts.
 #[derive(Debug)]
@@ -18,8 +19,7 @@ pub enum BrightnessPanelInput {
 /// Brightness panel state.
 pub struct BrightnessPanel {
     state: BrightnessState,
-    scale: gtk::Scale,
-    scale_handler: gtk::glib::SignalHandlerId,
+    scale: BoundScale,
     label: gtk::Label,
 }
 
@@ -73,18 +73,19 @@ impl SimpleComponent for BrightnessPanel {
         let label = gtk::Label::builder().build();
         let label_view = label.clone();
 
-        let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
-        let scale_view = scale.clone();
-
-        let scale_handler = scale.connect_value_changed(move |scale| {
-            let pct = scale.value() / 100.0;
-            brightness.set_percentage(pct);
-        });
+        let scale = BoundScale::new(
+            gtk::Orientation::Horizontal,
+            (0.0, 100.0),
+            1.0,
+            move |value| {
+                brightness.set_percentage(value / 100.0);
+            },
+        );
+        let scale_view = scale.widget().clone();
 
         let model = BrightnessPanel {
             state: initial,
             scale,
-            scale_handler,
             label,
         };
         model.refresh_ui();
@@ -104,18 +105,16 @@ impl SimpleComponent for BrightnessPanel {
 
 impl BrightnessPanel {
     fn refresh_ui(&self) {
+        let scale = self.scale.widget();
         if !self.state.available {
             self.label.set_text("No backlight");
-            self.scale.set_sensitive(false);
+            scale.set_sensitive(false);
             return;
         }
 
         let percentage = (self.state.percentage * 100.0).round() as i32;
         self.label.set_text(&format!("Brightness  {percentage}%"));
-        self.scale.set_sensitive(true);
-
-        self.scale.block_signal(&self.scale_handler);
+        scale.set_sensitive(true);
         self.scale.set_value(percentage as f64);
-        self.scale.unblock_signal(&self.scale_handler);
     }
 }

@@ -9,6 +9,7 @@ use relm4::{ComponentParts, ComponentSender, SimpleComponent};
 use crate::services::mpris::{MprisHandle, MprisState};
 use crate::state;
 use crate::theme::icons;
+use crate::ui::widgets::controls::BoundScale;
 
 /// Messages the media panel accepts.
 #[derive(Debug)]
@@ -34,8 +35,7 @@ pub struct MediaPanel {
     prev_button: gtk::Button,
     next_button: gtk::Button,
 
-    position_scale: gtk::Scale,
-    position_handler: gtk::glib::SignalHandlerId,
+    position_scale: BoundScale,
     current_time_label: gtk::Label,
     total_time_label: gtk::Label,
 
@@ -200,12 +200,12 @@ impl SimpleComponent for MediaPanel {
             .label("0:00")
             .build();
 
-        let position_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 1.0);
         let seek = sender.clone();
-        let position_handler = position_scale.connect_value_changed(move |scale| {
-            let pos = scale.value() as i64;
-            seek.input(MediaPanelInput::Seek(pos));
-        });
+        let position_scale =
+            BoundScale::new(gtk::Orientation::Horizontal, (0.0, 1.0), 1.0, move |pos| {
+                seek.input(MediaPanelInput::Seek(pos as i64));
+            });
+        position_scale.widget().set_hexpand(true);
 
         let player_dropdown_view = player_dropdown.clone();
         let picture_view = picture.clone();
@@ -215,7 +215,7 @@ impl SimpleComponent for MediaPanel {
         let play_button_view = play_button.clone();
         let next_button_view = next_button.clone();
         let current_time_label_view = current_time_label.clone();
-        let position_scale_view = position_scale.clone();
+        let position_scale_view = position_scale.widget().clone();
         let total_time_label_view = total_time_label.clone();
 
         let model = MediaPanel {
@@ -228,7 +228,6 @@ impl SimpleComponent for MediaPanel {
             prev_button,
             next_button,
             position_scale,
-            position_handler,
             current_time_label,
             total_time_label,
             player_dropdown,
@@ -361,29 +360,28 @@ impl MediaPanel {
         }
 
         // Progress bar
-        self.position_scale.block_signal(&self.position_handler);
+        let scale = self.position_scale.widget();
         if let Some((position, Some(track))) = player.map(|p| (p.position_us, p.track.as_ref())) {
             let length = track.length_us.max(0);
             if length > 0 {
                 let position = position.clamp(0, length);
                 self.position_scale.set_range(0.0, length as f64);
                 self.position_scale.set_value(position as f64);
-                self.position_scale.set_visible(true);
+                scale.set_visible(true);
                 self.current_time_label.set_text(&format_us(position));
                 self.total_time_label.set_text(&format_us(length));
                 self.current_time_label.set_visible(true);
                 self.total_time_label.set_visible(true);
             } else {
-                self.position_scale.set_visible(false);
+                scale.set_visible(false);
                 self.current_time_label.set_visible(false);
                 self.total_time_label.set_visible(false);
             }
         } else {
-            self.position_scale.set_visible(false);
+            scale.set_visible(false);
             self.current_time_label.set_visible(false);
             self.total_time_label.set_visible(false);
         }
-        self.position_scale.unblock_signal(&self.position_handler);
     }
 }
 
