@@ -1,0 +1,60 @@
+window.bar {
+  background-color: @surface_container;
+  color: @on_surface;
+  border-bottom: 1px solid @outline_variant;
+}
+
+window.bar > box {
+  padding: 4px 8px;
+}
+
+.ws {
+  padding: 4px 10px;
+  border-radius: var(--shape-small);
+  color: @on_surface_variant;
+  background: transparent;
+  font-family: "Material Symbols Rounded";
+  font-size: 20px;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.ws:hover {
+  background-color: alpha(@primary, 0.08);
+}
+
+.ws.active {
+  background-color: @primary;
+  color: @on_primary;
+}
+
+.title {
+  color: @on_surface;
+  padding: 0 8px;
+}
+
+.clock {
+  font-feature-settings: "tnum";
+}
+
+.module {
+  padding: 4px 8px;
+  border-radius: var(--shape-small);
+  color: @on_surface_variant;
+}
+
+.module:hover {
+  background-color: alpha(@primary, 0.08);
+}
+
+.power-button {
+  border-radius: var(--shape-full);
+  color: @error;
+  background-color: alpha(@error, 0.08);
+  padding: 6px 10px;
+  font-family: "Material Symbols Rounded";
+  font-size: 20px;
+}
+
+.power-button:hover {
+  background-color: alpha(@error, 0.12);
+}

@@ -1,0 +1,17 @@
+.sidebar {
+  background-color: @surface_container;
+  color: @on_surface;
+}
+
+.sidebar-title {
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.sidebar-placeholder {
+  color: @on_surface_variant;
+}
+
+.scrim {
+  background-color: rgba(0, 0, 0, 0.5);
+}

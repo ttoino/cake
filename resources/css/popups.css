@@ -1,0 +1,75 @@
+.power-popover {
+  background-color: @surface_container_high;
+  color: @on_surface;
+  border-radius: var(--shape-medium);
+  padding: 8px;
+  border: 1px solid @outline_variant;
+}
+
+.power-popover button {
+  padding: 8px 16px;
+  border-radius: var(--shape-small);
+}
+
+.power-popover button:hover {
+  background-color: alpha(@primary, 0.08);
+}
+
+.power-popup {
+  background-color: @surface_container_high;
+  border-radius: var(--shape-medium);
+  padding: 16px;
+  min-width: 280px;
+  border: 1px solid @outline_variant;
+}
+
+.power-popup-title {
+  font-weight: 700;
+  font-size: 18px;
+  margin-bottom: 8px;
+}
+
+.power-popup button {
+  padding: 8px 16px;
+  border-radius: var(--shape-small);
+}
+
+.power-popup button:hover {
+  background-color: alpha(@primary, 0.08);
+}
+
+.toast {
+  background-color: @surface_container_high;
+  color: @on_surface;
+  border-radius: var(--shape-medium);
+  padding: 12px 16px;
+  border: 1px solid @outline_variant;
+}
+
+.toast .summary {
+  font-weight: 700;
+}
+
+.toast .body {
+  opacity: 0.9;
+}
+
+.run-entry {
+  padding: 12px 16px;
+  border-radius: var(--shape-medium);
+  background-color: @surface_container_high;
+  border: 1px solid @outline_variant;
+}
+
+.run-list {
+  padding: 8px;
+}
+
+.run-item {
+  padding: 8px 16px;
+  border-radius: var(--shape-small);
+}
+
+.run-item:hover {
+  background-color: alpha(@primary, 0.08);
+}

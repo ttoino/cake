@@ -1,0 +1,150 @@
+* {
+  all: unset;
+}
+
+window {
+  font-family: "Roboto", "Inter", sans-serif;
+  font-size: 14px;
+}
+
+.icon {
+  font-family: "Material Symbols Rounded";
+  font-size: 18px;
+  font-feature-settings: "liga";
+  --icon-fill: 0;
+  --icon-weight: 400;
+  --icon-grade: 0;
+  --icon-opsz: 40;
+  font-variation-settings: 'FILL' var(--icon-fill), 'wght' var(--icon-weight), 'GRAD' var(--icon-grade), 'opsz' var(--icon-opsz);
+}
+
+.icon-fill-0 { --icon-fill: 0; }
+.icon-fill-1 { --icon-fill: 1; }
+
+.icon-weight-100 { --icon-weight: 100; }
+.icon-weight-200 { --icon-weight: 200; }
+.icon-weight-300 { --icon-weight: 300; }
+.icon-weight-400 { --icon-weight: 400; }
+.icon-weight-500 { --icon-weight: 500; }
+.icon-weight-600 { --icon-weight: 600; }
+.icon-weight-700 { --icon-weight: 700; }
+
+.icon-grade-0 { --icon-grade: 0; }
+
+.icon-opsz-20 { --icon-opsz: 20; }
+.icon-opsz-24 { --icon-opsz: 24; }
+.icon-opsz-40 { --icon-opsz: 40; }
+.icon-opsz-48 { --icon-opsz: 48; }
+
+.meterial-icon {
+  font-family: 'Meterial Symbols';
+  font-size: 20px;
+  font-variation-settings: 'PGRS' 0;
+}
+
+.network-icon {
+  font-family: 'Meterial Symbols', 'Material Symbols Rounded';
+  font-size: 18px;
+}
+
+.pgrs-0 { font-variation-settings: 'PGRS' 0; }
+.pgrs-1 { font-variation-settings: 'PGRS' 1; }
+.pgrs-2 { font-variation-settings: 'PGRS' 2; }
+.pgrs-3 { font-variation-settings: 'PGRS' 3; }
+.pgrs-4 { font-variation-settings: 'PGRS' 4; }
+.pgrs-5 { font-variation-settings: 'PGRS' 5; }
+.pgrs-6 { font-variation-settings: 'PGRS' 6; }
+.pgrs-7 { font-variation-settings: 'PGRS' 7; }
+.pgrs-8 { font-variation-settings: 'PGRS' 8; }
+.pgrs-9 { font-variation-settings: 'PGRS' 9; }
+.pgrs-10 { font-variation-settings: 'PGRS' 10; }
+.pgrs-11 { font-variation-settings: 'PGRS' 11; }
+.pgrs-12 { font-variation-settings: 'PGRS' 12; }
+.pgrs-13 { font-variation-settings: 'PGRS' 13; }
+.pgrs-14 { font-variation-settings: 'PGRS' 14; }
+.pgrs-15 { font-variation-settings: 'PGRS' 15; }
+.pgrs-16 { font-variation-settings: 'PGRS' 16; }
+.pgrs-17 { font-variation-settings: 'PGRS' 17; }
+.pgrs-18 { font-variation-settings: 'PGRS' 18; }
+.pgrs-19 { font-variation-settings: 'PGRS' 19; }
+.pgrs-20 { font-variation-settings: 'PGRS' 20; }
+.pgrs-21 { font-variation-settings: 'PGRS' 21; }
+.pgrs-22 { font-variation-settings: 'PGRS' 22; }
+.pgrs-23 { font-variation-settings: 'PGRS' 23; }
+.pgrs-24 { font-variation-settings: 'PGRS' 24; }
+.pgrs-25 { font-variation-settings: 'PGRS' 25; }
+.pgrs-26 { font-variation-settings: 'PGRS' 26; }
+.pgrs-27 { font-variation-settings: 'PGRS' 27; }
+.pgrs-28 { font-variation-settings: 'PGRS' 28; }
+.pgrs-29 { font-variation-settings: 'PGRS' 29; }
+.pgrs-30 { font-variation-settings: 'PGRS' 30; }
+.pgrs-31 { font-variation-settings: 'PGRS' 31; }
+.pgrs-32 { font-variation-settings: 'PGRS' 32; }
+.pgrs-33 { font-variation-settings: 'PGRS' 33; }
+.pgrs-34 { font-variation-settings: 'PGRS' 34; }
+.pgrs-35 { font-variation-settings: 'PGRS' 35; }
+.pgrs-36 { font-variation-settings: 'PGRS' 36; }
+.pgrs-37 { font-variation-settings: 'PGRS' 37; }
+.pgrs-38 { font-variation-settings: 'PGRS' 38; }
+.pgrs-39 { font-variation-settings: 'PGRS' 39; }
+.pgrs-40 { font-variation-settings: 'PGRS' 40; }
+.pgrs-41 { font-variation-settings: 'PGRS' 41; }
+.pgrs-42 { font-variation-settings: 'PGRS' 42; }
+.pgrs-43 { font-variation-settings: 'PGRS' 43; }
+.pgrs-44 { font-variation-settings: 'PGRS' 44; }
+.pgrs-45 { font-variation-settings: 'PGRS' 45; }
+.pgrs-46 { font-variation-settings: 'PGRS' 46; }
+.pgrs-47 { font-variation-settings: 'PGRS' 47; }
+.pgrs-48 { font-variation-settings: 'PGRS' 48; }
+.pgrs-49 { font-variation-settings: 'PGRS' 49; }
+.pgrs-50 { font-variation-settings: 'PGRS' 50; }
+.pgrs-51 { font-variation-settings: 'PGRS' 51; }
+.pgrs-52 { font-variation-settings: 'PGRS' 52; }
+.pgrs-53 { font-variation-settings: 'PGRS' 53; }
+.pgrs-54 { font-variation-settings: 'PGRS' 54; }
+.pgrs-55 { font-variation-settings: 'PGRS' 55; }
+.pgrs-56 { font-variation-settings: 'PGRS' 56; }
+.pgrs-57 { font-variation-settings: 'PGRS' 57; }
+.pgrs-58 { font-variation-settings: 'PGRS' 58; }
+.pgrs-59 { font-variation-settings: 'PGRS' 59; }
+.pgrs-60 { font-variation-settings: 'PGRS' 60; }
+.pgrs-61 { font-variation-settings: 'PGRS' 61; }
+.pgrs-62 { font-variation-settings: 'PGRS' 62; }
+.pgrs-63 { font-variation-settings: 'PGRS' 63; }
+.pgrs-64 { font-variation-settings: 'PGRS' 64; }
+.pgrs-65 { font-variation-settings: 'PGRS' 65; }
+.pgrs-66 { font-variation-settings: 'PGRS' 66; }
+.pgrs-67 { font-variation-settings: 'PGRS' 67; }
+.pgrs-68 { font-variation-settings: 'PGRS' 68; }
+.pgrs-69 { font-variation-settings: 'PGRS' 69; }
+.pgrs-70 { font-variation-settings: 'PGRS' 70; }
+.pgrs-71 { font-variation-settings: 'PGRS' 71; }
+.pgrs-72 { font-variation-settings: 'PGRS' 72; }
+.pgrs-73 { font-variation-settings: 'PGRS' 73; }
+.pgrs-74 { font-variation-settings: 'PGRS' 74; }
+.pgrs-75 { font-variation-settings: 'PGRS' 75; }
+.pgrs-76 { font-variation-settings: 'PGRS' 76; }
+.pgrs-77 { font-variation-settings: 'PGRS' 77; }
+.pgrs-78 { font-variation-settings: 'PGRS' 78; }
+.pgrs-79 { font-variation-settings: 'PGRS' 79; }
+.pgrs-80 { font-variation-settings: 'PGRS' 80; }
+.pgrs-81 { font-variation-settings: 'PGRS' 81; }
+.pgrs-82 { font-variation-settings: 'PGRS' 82; }
+.pgrs-83 { font-variation-settings: 'PGRS' 83; }
+.pgrs-84 { font-variation-settings: 'PGRS' 84; }
+.pgrs-85 { font-variation-settings: 'PGRS' 85; }
+.pgrs-86 { font-variation-settings: 'PGRS' 86; }
+.pgrs-87 { font-variation-settings: 'PGRS' 87; }
+.pgrs-88 { font-variation-settings: 'PGRS' 88; }
+.pgrs-89 { font-variation-settings: 'PGRS' 89; }
+.pgrs-90 { font-variation-settings: 'PGRS' 90; }
+.pgrs-91 { font-variation-settings: 'PGRS' 91; }
+.pgrs-92 { font-variation-settings: 'PGRS' 92; }
+.pgrs-93 { font-variation-settings: 'PGRS' 93; }
+.pgrs-94 { font-variation-settings: 'PGRS' 94; }
+.pgrs-95 { font-variation-settings: 'PGRS' 95; }
+.pgrs-96 { font-variation-settings: 'PGRS' 96; }
+.pgrs-97 { font-variation-settings: 'PGRS' 97; }
+.pgrs-98 { font-variation-settings: 'PGRS' 98; }
+.pgrs-99 { font-variation-settings: 'PGRS' 99; }
+.pgrs-100 { font-variation-settings: 'PGRS' 100; }

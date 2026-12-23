@@ -1,0 +1,215 @@
+.audio-panel {
+  padding: 8px;
+}
+
+.audio-panel .section-header {
+  font-weight: 600;
+  font-size: 14px;
+  color: @on_surface_variant;
+  margin-top: 8px;
+}
+
+.audio-panel .device-list {
+  background: transparent;
+}
+
+.audio-panel .device-row {
+  background-color: @surface_container_high;
+  border-radius: var(--shape-medium);
+  padding: 8px 12px;
+}
+
+.audio-panel .device-row.default {
+  background-color: @primary_container;
+  color: @on_primary_container;
+}
+
+.audio-panel .device-row:hover {
+  background-color: alpha(@primary, 0.08);
+}
+
+.audio-panel .device-name {
+  font-weight: 500;
+}
+
+.bluetooth-panel {
+  padding: 8px;
+}
+
+.bluetooth-panel .section-header {
+  font-weight: 600;
+  font-size: 14px;
+  color: @on_surface_variant;
+  margin-top: 8px;
+}
+
+.bluetooth-panel .device-list {
+  background: transparent;
+}
+
+.bluetooth-panel .device-row {
+  background-color: @surface_container_high;
+  border-radius: var(--shape-medium);
+  padding: 8px 12px;
+}
+
+.bluetooth-panel .device-row:hover {
+  background-color: alpha(@primary, 0.08);
+}
+
+.bluetooth-panel .device-name {
+  font-weight: 500;
+}
+
+.bluetooth-panel .device-status {
+  color: @on_surface_variant;
+}
+
+.bluetooth-panel .pill {
+  padding: 8px 16px;
+  border-radius: var(--shape-full);
+}
+
+.bluetooth-panel .pill:hover {
+  background-color: alpha(@primary, 0.08);
+}
+
+.network-panel {
+  padding: 8px;
+}
+
+.network-panel .section-header {
+  font-weight: 600;
+  font-size: 14px;
+  color: @on_surface_variant;
+  margin-top: 8px;
+}
+
+.network-panel .device-list {
+  background: transparent;
+}
+
+.network-panel .device-row {
+  background-color: @surface_container_high;
+  border-radius: var(--shape-medium);
+  padding: 8px 12px;
+}
+
+.network-panel .device-row:hover {
+  background-color: alpha(@primary, 0.08);
+}
+
+.network-panel .device-name {
+  font-weight: 500;
+}
+
+.network-panel .device-status {
+  color: @on_surface_variant;
+}
+
+.media-panel {
+  padding: 8px;
+}
+
+.media-panel .album-art {
+  border-radius: var(--shape-large);
+  background-color: @surface_container_high;
+}
+
+.media-panel .media-title {
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.media-panel .media-artist {
+  font-size: 14px;
+  color: @on_surface_variant;
+}
+
+.media-panel .media-controls button {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--shape-full);
+  background-color: @surface_container_high;
+}
+
+.media-panel .media-controls button:hover {
+  background-color: alpha(@primary, 0.08);
+}
+
+.media-panel .media-controls button.play-button {
+  background-color: @primary_container;
+  color: @on_primary_container;
+}
+
+.media-panel .media-progress {
+  color: @on_surface_variant;
+}
+
+.media-panel .media-progress scale {
+  color: @primary;
+}
+
+.media-panel .media-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: @on_surface_variant;
+}
+
+.system-panel {
+  padding: 8px;
+}
+
+.system-panel .system-row {
+  background-color: @surface_container_high;
+  border-radius: var(--shape-medium);
+  padding: 10px 12px;
+}
+
+.system-panel .system-row .icon,
+.system-panel .system-row .meterial-icon {
+  font-size: 20px;
+}
+
+.system-panel .system-progress {
+  min-height: 6px;
+}
+
+.system-panel .system-progress trough {
+  background-color: @surface_container;
+  border-radius: var(--shape-full);
+}
+
+.system-panel .system-progress progress {
+  background-color: @primary;
+  border-radius: var(--shape-full);
+}
+
+.brightness-panel {
+  padding: 8px;
+}
+
+.brightness-panel .brightness-header {
+  background-color: @surface_container_high;
+  border-radius: var(--shape-medium);
+  padding: 10px 12px;
+}
+
+.brightness-panel scale {
+  min-height: 28px;
+}
+
+.brightness-panel scale trough {
+  background-color: @surface_container;
+  border-radius: var(--shape-full);
+}
+
+.brightness-panel scale highlight {
+  background-color: @primary;
+  border-radius: var(--shape-full);
+}
+
+.brightness-panel scale slider {
+  background-color: @on_primary;
+  border-radius: var(--shape-full);
+}

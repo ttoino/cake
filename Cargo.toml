@@ -1,0 +1,52 @@
+[package]
+name = "cake"
+edition = "2024"
+version = "0.1.0"
+description = "Hyprland desktop bar built with Relm4 and GTK 4 layer-shell"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "cake"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cake"
+path = "src/main.rs"
+
+[dependencies]
+# async / runtime
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "rt", "net", "io-util"] }
+tokio-stream = "0.1"
+futures = "0.3"
+async-channel = "2"
+
+# D-Bus
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+
+# serialization / misc
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+rustix = { version = "1", features = ["fs"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+xdg = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+catppuccin = "2.8"
+
+# GUI (gtk4 + relm4 + layer-shell)
+gtk = { package = "gtk4", version = "0.10", features = ["v4_20"] }
+gtk4-layer-shell = "0.7"
+relm4 = "=0.10.0"
+toml = "1.1.4"
+thiserror = "2.0.19"
+clap = { version = "4.6.5", features = ["derive"] }
+async-stream = "0.3.6"
+uuid = { version = "1.24.1", features = ["v4"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = true
+codegen-units = 1
