@@ -14,6 +14,7 @@ pub fn setup_bar(
     monitor: Option<&gtk::gdk::Monitor>,
 ) {
     window.init_layer_shell();
+    window.set_namespace(Some("cake-bar"));
     window.set_monitor(monitor);
     window.set_layer(Layer::Top);
     window.set_anchor(Edge::Top, true);
@@ -27,6 +28,7 @@ pub fn setup_bar(
 /// Configure a right-anchored sidebar layer surface. Width in px.
 pub fn setup_sidebar(window: &gtk::ApplicationWindow, width: i32) {
     window.init_layer_shell();
+    window.set_namespace(Some("cake-sidebar"));
     window.set_layer(Layer::Top);
     window.set_anchor(Edge::Top, true);
     window.set_anchor(Edge::Right, true);
@@ -41,6 +43,7 @@ pub fn setup_sidebar(window: &gtk::ApplicationWindow, width: i32) {
 /// the sidebar/popup). One per monitor.
 pub fn setup_scrim(window: &gtk::ApplicationWindow) {
     window.init_layer_shell();
+    window.set_namespace(Some("cake-scrim"));
     window.set_layer(Layer::Overlay);
     window.set_anchor(Edge::Top, true);
     window.set_anchor(Edge::Bottom, true);
@@ -54,6 +57,7 @@ pub fn setup_scrim(window: &gtk::ApplicationWindow) {
 /// the runner and power dialog).
 pub fn setup_popup_overlay(window: &gtk::ApplicationWindow) {
     window.init_layer_shell();
+    window.set_namespace(Some("cake-popup"));
     window.set_layer(Layer::Overlay);
     window.set_anchor(Edge::Top, true);
     window.set_anchor(Edge::Bottom, true);
