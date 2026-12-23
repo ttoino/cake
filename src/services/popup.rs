@@ -154,6 +154,9 @@ impl RouteHandle {
         };
         if new_popup != state.popup {
             state.popup = new_popup;
+            if state.popup.is_some() {
+                state.sidebar = None;
+            }
             tracing::debug!(?name, popup = ?state.popup, "RouteHandle::toggle_popup");
             let _ = self.tx.send(state);
         }
@@ -163,6 +166,7 @@ impl RouteHandle {
         let mut state = self.tx.borrow().clone();
         if state.popup != Some(name) {
             state.popup = Some(name);
+            state.sidebar = None;
             tracing::debug!(?name, "RouteHandle::show_popup");
             let _ = self.tx.send(state);
         }
@@ -187,6 +191,9 @@ impl RouteHandle {
         if new_sidebar != state.sidebar {
             let old = state.sidebar;
             state.sidebar = new_sidebar;
+            if state.sidebar.is_some() {
+                state.popup = None;
+            }
             tracing::debug!(?route, ?old, new_sidebar = ?state.sidebar, "RouteHandle::toggle_sidebar");
             let _ = self.tx.send(state);
         }
@@ -209,5 +216,44 @@ impl RouteHandle {
             tracing::debug!(dnd = state.dnd, "RouteHandle::toggle_dnd");
             let _ = self.tx.send(state);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn popup_replaces_sidebar() {
+        let route = RouteHandle::new();
+        route.toggle_sidebar(SidebarRoute::Audio);
+        route.show_popup(PopupName::Run);
+
+        let state = route.state();
+        assert_eq!(state.popup, Some(PopupName::Run));
+        assert_eq!(state.sidebar, None);
+    }
+
+    #[test]
+    fn sidebar_replaces_popup() {
+        let route = RouteHandle::new();
+        route.show_popup(PopupName::Power);
+        route.toggle_sidebar(SidebarRoute::System);
+
+        let state = route.state();
+        assert_eq!(state.popup, None);
+        assert_eq!(state.sidebar, Some(SidebarRoute::System));
+    }
+
+    #[test]
+    fn toggling_popup_closed_keeps_sidebar_closed() {
+        let route = RouteHandle::new();
+        route.toggle_sidebar(SidebarRoute::Network);
+        route.toggle_popup(PopupName::Run);
+        route.toggle_popup(PopupName::Run);
+
+        let state = route.state();
+        assert_eq!(state.popup, None);
+        assert_eq!(state.sidebar, None);
     }
 }
