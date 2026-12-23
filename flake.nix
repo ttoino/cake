@@ -13,6 +13,9 @@
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
+      gtk4-layer-shell = pkgs.gtk4-layer-shell.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./nix/gtk4-layer-shell-monitors.patch ];
+      });
       runtimeDeps = with pkgs; [
         pipewire
         wireplumber
@@ -34,10 +37,11 @@
           wrapGAppsHook4
         ];
 
-        buildInputs = with pkgs; [
-          gtk4
+        buildInputs = [
           gtk4-layer-shell
-        ];
+        ] ++ (with pkgs; [
+          gtk4
+        ]);
 
         preFixup = ''
           gappsWrapperArgs+=(--prefix PATH : ${pkgs.lib.makeBinPath runtimeDeps})
@@ -60,11 +64,12 @@
           pkg-config
           zbus-xmlgen
         ];
-        buildInputs = with pkgs; [
+        buildInputs = [
+          gtk4-layer-shell
+        ] ++ (with pkgs; [
           dbus
           gtk4
-          gtk4-layer-shell
-        ];
+        ]);
       };
     };
 }

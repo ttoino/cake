@@ -1,0 +1,19 @@
+Skip hidden surfaces when gtk4-layer-shell remaps layer surfaces after a
+monitor is added. Remapping a hidden GtkWindow calls gtk_widget_map() on an
+invisible widget, producing Gtk-CRITICAL assertions on monitor hotplug.
+
+--- a/src/gtk4-layer-shell.c
++++ b/src/gtk4-layer-shell.c
+@@ -144,8 +144,12 @@ static void gtk_layer_surface_remap(struct layer_surface_t* super) {
+     if (g_list_model_get_n_items(gtk_monitors) == 0) {
+         // GTK will exit if you try to map a window while there are no monitors, so don't do that
+         return;
+     }
+     struct gtk_layer_surface_t* self = (struct gtk_layer_surface_t*)super;
++    if (!gtk_widget_get_visible(GTK_WIDGET(self->gtk_window))) {
++        // Hidden surfaces are mapped by GTK when they are shown later.
++        return;
++    }
+     gtk_widget_unrealize(GTK_WIDGET(self->gtk_window));
+     gtk_widget_map(GTK_WIDGET(self->gtk_window));
+ }
